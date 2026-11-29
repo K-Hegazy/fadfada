@@ -513,7 +513,7 @@ export const RoomsView: React.FC = () => {
   if (activeRoom) {
     const themeMeta = CHAT_THEMES[activeRoom.theme] ?? CHAT_THEMES.emerald;
     return (
-      <div className="flex-1 flex flex-col min-h-0 h-full pb-14 md:pb-0">
+      <div className="flex-1 flex flex-col min-h-0 h-full fadfada-mobile-nav-offset">
         {/* Compact Room Header */}
         <div className="px-3 sm:px-4 py-2 bg-white dark:bg-[#121B20] border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -624,7 +624,7 @@ export const RoomsView: React.FC = () => {
                   maxLength={240}
                   value={pinDraft}
                   onChange={(e) => setPinDraft(e.target.value)}
-                  className="flex-1 min-h-[32px] px-3 rounded-md bg-white dark:bg-[#121B20] border border-slate-300 dark:border-white/10 text-xs"
+                  className="flex-1 min-w-0 min-h-[32px] px-3 rounded-md bg-white dark:bg-[#121B20] border border-slate-300 dark:border-white/10 text-xs"
                 />
                 <button
                   type="button"
@@ -646,7 +646,7 @@ export const RoomsView: React.FC = () => {
         {/* Chat Messages + Toggleable Room Members Panel */}
         <div className="flex-1 flex min-h-0 relative">
           <div className="flex-1 flex flex-col min-w-0 min-h-0">
-            <div className={`flex-1 overflow-y-auto fadfada-scroll p-3 sm:p-4 space-y-2.5 ${themeMeta.bg}`}>
+            <div className={`flex-1 min-h-0 overflow-y-auto fadfada-scroll p-3 sm:p-4 space-y-2.5 ${themeMeta.bg}`}>
               {messages.length === 0 ? (
                 <EmptyState
                   icon={<MessagesSquare className="w-5 h-5" />}
@@ -1033,7 +1033,7 @@ export const RoomsView: React.FC = () => {
                     value={msgText}
                     onChange={(e) => setMsgText(e.target.value)}
                     placeholder={`اكتب رسالتك في ${activeRoom.name}...`}
-                    className="flex-1 min-h-[38px] px-3 rounded-md border border-slate-200/80 dark:border-white/10 bg-[#F2F4F7] dark:bg-[#0B1114] text-sm focus:outline-none focus:ring-2 focus:ring-[#0B7A62]"
+                    className="flex-1 min-w-0 min-h-[38px] px-3 rounded-md border border-slate-200/80 dark:border-white/10 bg-[#F2F4F7] dark:bg-[#0B1114] text-sm focus:outline-none focus:ring-2 focus:ring-[#0B7A62]"
                   />
                   <button
                     type="submit"
@@ -1105,8 +1105,8 @@ export const RoomsView: React.FC = () => {
 
         {/* Leave Room Confirmation Modal */}
         {confirmLeaveOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4">
-            <div className="w-full max-w-sm rounded-xl bg-white dark:bg-[#121B20] border border-slate-200/80 dark:border-white/10 p-5 space-y-3.5 shadow-2xl fadfada-modal-in">
+          <div className="fixed inset-0 z-50 overflow-y-auto flex bg-black/55 backdrop-blur-xs p-3 sm:p-4 fadfada-safe-top fadfada-safe-bottom">
+            <div className="m-auto w-full max-w-sm fadfada-modal-max-h overflow-y-auto fadfada-scroll rounded-xl bg-white dark:bg-[#121B20] border border-slate-200/80 dark:border-white/10 p-5 space-y-3.5 shadow-2xl fadfada-modal-in">
               <h3 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-slate-50">
                 تأكيد مغادرة الغرفة
               </h3>
@@ -1278,10 +1278,10 @@ export const RoomsView: React.FC = () => {
       </div>
 
       {createOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 overflow-y-auto flex bg-black/55 backdrop-blur-xs p-3 sm:p-4 fadfada-safe-top fadfada-safe-bottom">
           <form
             onSubmit={handleCreateRoom}
-            className="w-full max-w-md bg-white dark:bg-[#121B20] border border-slate-200/80 dark:border-white/10 rounded-xl p-5 space-y-3.5 shadow-xl fadfada-modal-in"
+            className="m-auto w-full max-w-md fadfada-modal-max-h overflow-y-auto fadfada-scroll bg-white dark:bg-[#121B20] border border-slate-200/80 dark:border-white/10 rounded-xl p-5 space-y-3.5 shadow-xl fadfada-modal-in"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-slate-50">

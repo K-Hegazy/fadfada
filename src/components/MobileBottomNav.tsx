@@ -83,7 +83,7 @@ export const MobileBottomNav: React.FC = () => {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full bg-white dark:bg-[#121B20] rounded-t-2xl border-t border-slate-200 dark:border-white/10 p-4 pt-2.5 space-y-3 max-h-[82vh] overflow-y-auto fadfada-sheet-in"
+            className="w-full bg-white dark:bg-[#121B20] rounded-t-2xl border-t border-slate-200 dark:border-white/10 p-4 pt-2.5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] space-y-3 max-h-[82vh] max-h-[82dvh] overflow-y-auto fadfada-sheet-in"
           >
             <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto" />
             <div className="flex items-center justify-between">
@@ -138,7 +138,7 @@ export const MobileBottomNav: React.FC = () => {
 
       <nav
         aria-label="التنقل الرئيسي"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-white/95 dark:bg-[#121B20]/95 backdrop-blur-md border-t border-slate-200/90 dark:border-white/10 grid grid-cols-5 items-center"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 min-h-14 fadfada-safe-bottom bg-white/95 dark:bg-[#121B20]/95 backdrop-blur-md border-t border-slate-200/90 dark:border-white/10 grid grid-cols-5 items-center"
       >
         {primaryTabs.map((item) => {
           const Icon = item.icon;

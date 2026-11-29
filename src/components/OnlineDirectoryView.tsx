@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useRef, useState } from 'react';
 import { MessageCircle, Pin, Search, Users } from 'lucide-react';
 import { recordProfileVisit } from '../services/profiles';
 import { useApp } from '../state/AppContext';
@@ -12,9 +12,12 @@ import {
   VIP_LABELS,
 } from '../utils/progression';
 import { Avatar } from './Avatar';
-import { ChatPanel } from './ChatPanel';
 import { ProfileViewContent } from './ProfileViewContent';
 import { EmptyState } from './ui/Primitives';
+
+const ChatPanel = lazy(() =>
+  import('./ChatPanel').then((m) => ({ default: m.ChatPanel }))
+);
 
 export const OnlineDirectoryView: React.FC = () => {
   const {
@@ -94,7 +97,7 @@ export const OnlineDirectoryView: React.FC = () => {
       <aside
         className={`${
           selectedUid ? 'hidden md:flex' : 'flex'
-        } w-full md:w-[340px] lg:w-[370px] shrink-0 flex-col h-full bg-white dark:bg-[#121B20] md:border-l border-slate-200/80 dark:border-white/10`}
+        } w-full md:w-[340px] lg:w-[370px] shrink-0 flex-col min-h-0 h-full bg-white dark:bg-[#121B20] md:border-l border-slate-200/80 dark:border-white/10`}
       >
         <div className="px-3 py-2.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -309,13 +312,21 @@ export const OnlineDirectoryView: React.FC = () => {
       <div
         className={`${
           selectedUid ? 'flex' : 'hidden md:flex'
-        } flex-1 min-w-0 h-full flex-col bg-[#F2F4F7] dark:bg-[#0B1114]`}
+        } flex-1 min-w-0 min-h-0 h-full flex-col bg-[#F2F4F7] dark:bg-[#0B1114]`}
       >
         {embeddedChatPeerId ? (
-          <ChatPanel
-            embeddedPeerId={embeddedChatPeerId}
-            onBackEmbedded={() => setEmbeddedChatPeerId(null)}
-          />
+          <Suspense
+            fallback={
+              <div className="flex-1 flex items-center justify-center p-6 text-xs text-slate-500 dark:text-slate-400">
+                جاري تحميل المحادثة...
+              </div>
+            }
+          >
+            <ChatPanel
+              embeddedPeerId={embeddedChatPeerId}
+              onBackEmbedded={() => setEmbeddedChatPeerId(null)}
+            />
+          </Suspense>
         ) : selectedUser ? (
           <div className="flex-1 overflow-y-auto fadfada-scroll p-3 sm:p-5 pb-20 md:pb-6">
             <div className="max-w-xl mx-auto">

@@ -139,6 +139,7 @@ export function subscribeToTableRows<T>({
   let subscriptionHandle: { unsubscribe: () => Promise<void> } | null = null;
   let loadingInitial = false;
   let resyncPending = false;
+  const bufferedRealtimeEvents: Array<{ key: string; remove: boolean; mapped: T }> = [];
 
   const resolveKey = (item: T, raw: AppwriteRow): string => {
     if (getKey) return getKey(item, raw);
@@ -162,6 +163,7 @@ export function subscribeToTableRows<T>({
       return;
     }
     loadingInitial = true;
+    bufferedRealtimeEvents.length = 0;
     try {
       const rows = await listTableRows(tableId, queries);
       if (disposed) return;
@@ -173,8 +175,17 @@ export function subscribeToTableRows<T>({
           if (k) rowsByKey.set(k, mapped);
         }
       }
+      for (const buffered of bufferedRealtimeEvents) {
+        if (buffered.remove) {
+          rowsByKey.delete(buffered.key);
+        } else {
+          rowsByKey.set(buffered.key, buffered.mapped);
+        }
+      }
+      bufferedRealtimeEvents.length = 0;
       emit();
     } catch (error) {
+      bufferedRealtimeEvents.length = 0;
       if (!disposed && onError) {
         onError(parseAppwriteError(error));
       }
@@ -205,7 +216,11 @@ export function subscribeToTableRows<T>({
       if (!key) return;
 
       const isDelete = event.events.some((e) => e.endsWith('.delete'));
-      if (isDelete || (matchesRow && !matchesRow(mapped, raw))) {
+      const remove = isDelete || Boolean(matchesRow && !matchesRow(mapped, raw));
+      if (loadingInitial) {
+        bufferedRealtimeEvents.push({ key, remove, mapped });
+      }
+      if (remove) {
         rowsByKey.delete(key);
       } else {
         rowsByKey.set(key, mapped);

@@ -144,3 +144,38 @@
 .fadfada-scroll::-webkit-scrollbar-thumb:hover {
   background-color: rgba(100, 116, 139, 0.45);
 }
+
+/* Mobile viewport fallback (older Android/iOS without dvh) & Safe Area Insets */
+.fadfada-shell-height {
+  height: 100vh;
+  height: 100dvh;
+}
+
+.fadfada-min-dvh {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.fadfada-safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.fadfada-safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.fadfada-mobile-nav-offset {
+  padding-bottom: calc(3.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 768px) {
+  .fadfada-mobile-nav-offset {
+    padding-bottom: 0;
+  }
+}
+
+.fadfada-modal-max-h {
+  max-height: 90vh;
+  max-height: 90dvh;
+}
+

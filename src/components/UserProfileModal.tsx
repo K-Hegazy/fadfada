@@ -18,11 +18,11 @@ export const UserProfileModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 overflow-y-auto flex bg-black/55 backdrop-blur-xs p-3 sm:p-4 fadfada-safe-top fadfada-safe-bottom"
       onClick={closeProfileModal}
     >
       <div
-        className="w-full max-w-xl max-h-[90vh] overflow-y-auto fadfada-scroll rounded-xl shadow-2xl fadfada-modal-in"
+        className="m-auto w-full max-w-xl fadfada-modal-max-h overflow-y-auto fadfada-scroll rounded-xl shadow-2xl fadfada-modal-in"
         onClick={(e) => e.stopPropagation()}
       >
         <ProfileViewContent

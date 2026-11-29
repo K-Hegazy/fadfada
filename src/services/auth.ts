@@ -67,13 +67,39 @@ function notifyListeners(user: AuthUser | null): void {
   }
 }
 
-export async function refreshAuthSession(): Promise<AuthUser | null> {
-  if (!isAppwriteConfigured) {
+export const AUTH_SESSION_TIMEOUT_MS = 8_000;
+
+export async function refreshAuthSession(options?: {
+  timeoutMs?: number;
+  getAccount?: () => Promise<Models.User<Models.Preferences>>;
+}): Promise<AuthUser | null> {
+  const fetchAccount = options?.getAccount ?? (() => account.get());
+  if (!isAppwriteConfigured && !options?.getAccount) {
     notifyListeners(null);
     return null;
   }
+
+  const timeoutMs =
+    typeof options?.timeoutMs === 'number' && options.timeoutMs > 0
+      ? options.timeoutMs
+      : AUTH_SESSION_TIMEOUT_MS;
+
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let timedOut = false;
+
   try {
-    const raw = await account.get();
+    const raw = await Promise.race<Models.User<Models.Preferences>>([
+      fetchAccount(),
+      new Promise<never>((_resolve, reject) => {
+        timer = globalThis.setTimeout(() => {
+          timedOut = true;
+          reject(new Error('AUTH_SESSION_TIMEOUT'));
+        }, timeoutMs);
+      }),
+    ]);
+    if (timedOut) {
+      return null;
+    }
     const mapped = mapAppwriteUser(raw);
     notifyListeners(mapped);
     return mapped;
@@ -84,6 +110,10 @@ export async function refreshAuthSession(): Promise<AuthUser | null> {
     }
     notifyListeners(null);
     return null;
+  } finally {
+    if (timer !== null) {
+      globalThis.clearTimeout(timer);
+    }
   }
 }
 

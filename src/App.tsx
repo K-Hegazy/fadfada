@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import {
   AlertCircle,
   Ban,
@@ -11,30 +11,87 @@ import {
 } from 'lucide-react';
 import { submitAppeal } from './services/economy';
 import { AdSlot } from './components/AdSlot';
-import { AdminPanelView } from './components/AdminPanelView';
-import { AuthScreen } from './components/AuthScreen';
 import { Avatar } from './components/Avatar';
-import { ChatPanel } from './components/ChatPanel';
-import { CreatorsView } from './components/CreatorsView';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { LeaderboardView } from './components/LeaderboardView';
 import { MegaphoneBar } from './components/MegaphoneBar';
 import { MobileBottomNav } from './components/MobileBottomNav';
-import { NotificationsDrawer } from './components/NotificationsDrawer';
-import { OnlineDirectoryView } from './components/OnlineDirectoryView';
-import { ProfilePanel } from './components/ProfilePanel';
-import { RandomMatchView } from './components/RandomMatchView';
-import { RoomsView } from './components/RoomsView';
-import { SecretsView } from './components/SecretsView';
 import { Sidebar } from './components/Sidebar';
-import { SocialHubView } from './components/SocialHubView';
-import { StoreView } from './components/StoreView';
-import { TasksView } from './components/TasksView';
-import { UserProfileModal } from './components/UserProfileModal';
-import { WallView } from './components/WallView';
 import { CoinWalletChip } from './components/ui/Primitives';
 import { AppProvider, useApp } from './state/AppContext';
 import type { ActiveNavSection } from './types/fadfada';
+
+const AuthScreen = lazy(() =>
+  import('./components/AuthScreen').then((m) => ({ default: m.AuthScreen }))
+);
+const AdminPanelView = lazy(() =>
+  import('./components/AdminPanelView').then((m) => ({ default: m.AdminPanelView }))
+);
+const ChatPanel = lazy(() =>
+  import('./components/ChatPanel').then((m) => ({ default: m.ChatPanel }))
+);
+const CreatorsView = lazy(() =>
+  import('./components/CreatorsView').then((m) => ({ default: m.CreatorsView }))
+);
+const LeaderboardView = lazy(() =>
+  import('./components/LeaderboardView').then((m) => ({ default: m.LeaderboardView }))
+);
+const NotificationsDrawer = lazy(() =>
+  import('./components/NotificationsDrawer').then((m) => ({ default: m.NotificationsDrawer }))
+);
+const OnlineDirectoryView = lazy(() =>
+  import('./components/OnlineDirectoryView').then((m) => ({ default: m.OnlineDirectoryView }))
+);
+const ProfilePanel = lazy(() =>
+  import('./components/ProfilePanel').then((m) => ({ default: m.ProfilePanel }))
+);
+const RandomMatchView = lazy(() =>
+  import('./components/RandomMatchView').then((m) => ({ default: m.RandomMatchView }))
+);
+const RoomsView = lazy(() =>
+  import('./components/RoomsView').then((m) => ({ default: m.RoomsView }))
+);
+const SecretsView = lazy(() =>
+  import('./components/SecretsView').then((m) => ({ default: m.SecretsView }))
+);
+const SocialHubView = lazy(() =>
+  import('./components/SocialHubView').then((m) => ({ default: m.SocialHubView }))
+);
+const StoreView = lazy(() =>
+  import('./components/StoreView').then((m) => ({ default: m.StoreView }))
+);
+const TasksView = lazy(() =>
+  import('./components/TasksView').then((m) => ({ default: m.TasksView }))
+);
+const UserProfileModal = lazy(() =>
+  import('./components/UserProfileModal').then((m) => ({ default: m.UserProfileModal }))
+);
+const WallView = lazy(() =>
+  import('./components/WallView').then((m) => ({ default: m.WallView }))
+);
+
+const AuthLoadingFallback: React.FC = () => (
+  <div className="fadfada-min-dvh fadfada-safe-top fadfada-safe-bottom flex items-center justify-center bg-[#F2F4F7] dark:bg-[#0B1114] p-4">
+    <div className="text-center space-y-2.5 fadfada-enter">
+      <div className="w-11 h-11 rounded-xl bg-[#0B7A62] text-white font-display text-xl font-bold flex items-center justify-center mx-auto">
+        ف
+      </div>
+      <div>
+        <p className="font-display text-xl font-bold text-[#0B7A62] dark:text-[#34D399]">
+          فضفضة
+        </p>
+        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+          جاري التحميل...
+        </p>
+      </div>
+    </div>
+  </div>
+);
+
+const SectionLoadingFallback: React.FC = () => (
+  <div className="flex-1 flex items-center justify-center p-6 text-xs text-slate-500 dark:text-slate-400">
+    جاري تحميل القسم...
+  </div>
+);
 
 const FadfadaShell: React.FC = () => {
   const {
@@ -47,12 +104,14 @@ const FadfadaShell: React.FC = () => {
     setActiveSection,
     activePeerId,
     closeActiveChat,
+    inspectedProfileUid,
     siteSettings,
     runtimeError,
     clearRuntimeError,
     toastNotification,
     dismissToast,
     unreadNotificationsCount,
+    notificationsOpen,
     setNotificationsOpen,
     totalUnreadCount,
     theme,
@@ -92,7 +151,7 @@ const FadfadaShell: React.FC = () => {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F2F4F7] dark:bg-[#0B1114]">
+      <div className="fadfada-min-dvh fadfada-safe-top fadfada-safe-bottom flex items-center justify-center bg-[#F2F4F7] dark:bg-[#0B1114] p-4">
         <div className="text-center space-y-2.5 fadfada-enter">
           <div className="w-11 h-11 rounded-xl bg-[#0B7A62] text-white font-display text-xl font-bold flex items-center justify-center mx-auto">
             ف
@@ -111,14 +170,18 @@ const FadfadaShell: React.FC = () => {
   }
 
   if (!authUser) {
-    return <AuthScreen />;
+    return (
+      <Suspense fallback={<AuthLoadingFallback />}>
+        <AuthScreen />
+      </Suspense>
+    );
   }
 
   // Banned User Gate (non-staff only)
   if (profile?.isBanned && !isStaff) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F2F4F7] dark:bg-[#0B1114] p-4">
-        <div className="w-full max-w-md p-5 rounded-2xl bg-white dark:bg-[#121B20] border border-rose-200 dark:border-rose-900/70 space-y-4 shadow-sm fadfada-modal-in">
+      <div className="fadfada-min-dvh fadfada-safe-top fadfada-safe-bottom flex items-center justify-center bg-[#F2F4F7] dark:bg-[#0B1114] p-4 overflow-y-auto">
+        <div className="m-auto w-full max-w-md p-5 rounded-2xl bg-white dark:bg-[#121B20] border border-rose-200 dark:border-rose-900/70 space-y-4 shadow-sm fadfada-modal-in">
           <div className="flex items-center gap-3 text-rose-600 dark:text-rose-400">
             <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/50 flex items-center justify-center shrink-0">
               <Ban className="w-5 h-5" />
@@ -228,10 +291,10 @@ const FadfadaShell: React.FC = () => {
   };
 
   return (
-    <div className="h-dvh w-full flex flex-col bg-[#F2F4F7] dark:bg-[#0B1114] text-[#0F172A] dark:text-[#F1F5F9] overflow-hidden">
+    <div className="fadfada-shell-height w-full flex flex-col bg-[#F2F4F7] dark:bg-[#0B1114] text-[#0F172A] dark:text-[#F1F5F9] overflow-x-hidden overflow-y-auto md:overflow-hidden">
       {/* 3-Zone RTL Community Header */}
       {!inMobileActiveChat && (
-        <header className="h-12 px-3 sm:px-5 bg-white dark:bg-[#121B20] border-b border-slate-200/90 dark:border-white/10 shrink-0 z-30">
+        <header className="min-h-12 h-[calc(3rem+env(safe-area-inset-top,0px))] fadfada-safe-top px-3 sm:px-5 bg-white dark:bg-[#121B20] border-b border-slate-200/90 dark:border-white/10 shrink-0 z-30">
           <div className="max-w-[1440px] h-full mx-auto grid grid-cols-3 items-center gap-2">
             {/* Zone 1 (Right / start in RTL): Notifications + Theme Toggle (+ Wallet for Members / Guest tag) */}
             <div className="flex items-center justify-start gap-1 sm:gap-1.5 min-w-0">
@@ -406,7 +469,7 @@ const FadfadaShell: React.FC = () => {
       {/* Full-Bleed Chat Portal Shell */}
       <div className="flex-1 flex min-h-0 w-full max-w-[1440px] mx-auto bg-[#F2F4F7] dark:bg-[#0B1114] md:border-x md:border-slate-200/80 md:dark:border-white/10">
         <div
-          className={`${showMobileSidebar ? 'flex' : 'hidden md:flex'} w-full md:w-auto h-full`}
+          className={`${showMobileSidebar ? 'flex' : 'hidden md:flex'} w-full md:w-auto h-full min-h-0`}
         >
           <Sidebar />
         </div>
@@ -414,9 +477,11 @@ const FadfadaShell: React.FC = () => {
         <main
           className={`${
             showMobileSidebar ? 'hidden md:flex' : 'flex'
-          } flex-1 min-w-0 h-full bg-[#F2F4F7] dark:bg-[#0B1114]`}
+          } flex-1 min-w-0 min-h-0 h-full bg-[#F2F4F7] dark:bg-[#0B1114]`}
         >
-          {renderMainView()}
+          <Suspense fallback={<SectionLoadingFallback />}>
+            {renderMainView()}
+          </Suspense>
         </main>
       </div>
 
@@ -424,13 +489,15 @@ const FadfadaShell: React.FC = () => {
       {!inMobileActiveChat && <MobileBottomNav />}
 
       {/* Drawers & Modals */}
-      <NotificationsDrawer />
-      <UserProfileModal />
+      <Suspense fallback={null}>
+        {notificationsOpen && <NotificationsDrawer />}
+        {inspectedProfileUid && <UserProfileModal />}
+      </Suspense>
 
       {/* Welcome Popup from SiteSettings */}
       {siteSettings.welcomePopupEnabled && !welcomeDismissed && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md bg-white dark:bg-[#121B20] border border-slate-200 dark:border-white/10 rounded-2xl p-5 space-y-3.5 shadow-xl fadfada-modal-in">
+        <div className="fixed inset-0 z-50 overflow-y-auto flex bg-black/55 backdrop-blur-xs p-3 sm:p-4 fadfada-safe-bottom">
+          <div className="m-auto w-full max-w-md fadfada-modal-max-h overflow-y-auto fadfada-scroll bg-white dark:bg-[#121B20] border border-slate-200 dark:border-white/10 rounded-2xl p-5 space-y-3.5 shadow-xl fadfada-modal-in">
             <h3 className="font-display text-base font-bold text-[#0B7A62] dark:text-[#34D399]">
               {siteSettings.welcomePopupTitle}
             </h3>
@@ -450,7 +517,7 @@ const FadfadaShell: React.FC = () => {
 
       {/* Visual Notification Toast */}
       {toastNotification && profile?.privacy?.visualNotifications !== false && (
-        <div className="fixed top-14 left-3 z-50 max-w-sm p-3 rounded-xl bg-white dark:bg-[#18242B] border border-[#0B7A62]/30 shadow-lg flex items-start gap-2.5 fadfada-enter">
+        <div className="fixed top-[calc(3.5rem+env(safe-area-inset-top,0px))] left-3 right-3 sm:right-auto z-50 sm:max-w-sm p-3 rounded-xl bg-white dark:bg-[#18242B] border border-[#0B7A62]/30 shadow-lg flex items-start gap-2.5 fadfada-enter">
           <span className="w-7 h-7 rounded-lg bg-[#E6F4F0] dark:bg-[#132E28] text-[#0B7A62] dark:text-[#34D399] flex items-center justify-center shrink-0">
             <Bell className="w-3.5 h-3.5" />
           </span>

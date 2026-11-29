@@ -48,6 +48,7 @@ import {
   type UploadProgressInfo,
   type XhrLike,
 } from '../src/services/storage.js';
+import { AUTH_SESSION_TIMEOUT_MS, refreshAuthSession } from '../src/services/auth.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -2501,4 +2502,109 @@ test('SEO metadata, canonical, robots.txt, sitemap.xml, Schema.org, and private 
 
   assert.match(appSource, /'noindex, nofollow'/);
 });
+
+test('refreshAuthSession times out safely on stalled networks and AppContext geo detection stays non-blocking', async () => {
+  assert.ok(AUTH_SESSION_TIMEOUT_MS >= 3_000 && AUTH_SESSION_TIMEOUT_MS <= 15_000);
+
+  let rejectStalled: ((reason?: unknown) => void) | undefined;
+  const timedOutUser = await refreshAuthSession({
+    timeoutMs: 30,
+    getAccount: () =>
+      new Promise((_resolve, reject) => {
+        rejectStalled = reject;
+      }),
+  });
+  assert.equal(timedOutUser, null);
+  rejectStalled?.(new Error('late network abort'));
+
+  const resolvedUser = await refreshAuthSession({
+    timeoutMs: 200,
+    getAccount: async () =>
+      ({
+        $id: 'user_fast_1',
+        email: 'fast@example.com',
+        phone: '',
+        name: 'Fast User',
+        emailVerification: true,
+        labels: [],
+      }) as never,
+  });
+  assert.equal(resolvedUser?.uid, 'user_fast_1');
+  assert.equal(resolvedUser?.isAnonymous, false);
+
+  const appContextSource = fs.readFileSync(path.join(ROOT_DIR, 'src/state/AppContext.tsx'), 'utf8');
+  const setupSessionMatch = appContextSource.match(
+    /const setupUserSession = async[\s\S]*?const handle = startRealtimePresence/
+  );
+  assert.ok(setupSessionMatch?.[0], 'setupUserSession block must exist');
+  assert.doesNotMatch(setupSessionMatch[0], /await\s+detectUserCountry\s*\(\)/);
+});
+
+test('Deleted official and member groups stay permanently deleted across ensureOfficialRooms, cascade errors, and realtime sync', async () => {
+  const env = createInMemoryEnv();
+  env.authUsers.set('owner_r', { $id: 'owner_r', email: BOOTSTRAPPED_OWNER_EMAIL, name: 'OwnerR', emailVerification: true, labels: [] });
+  env.authUsers.set('mod_r', { $id: 'mod_r', email: 'modr@example.com', name: 'ModR', emailVerification: true, labels: [] });
+  env.authUsers.set('mem_r', { $id: 'mem_r', email: 'memr@example.com', name: 'MemR', emailVerification: true, labels: [] });
+
+  await handleEconomyAction(env.economyCtx('owner_r', 'ensureProfile'));
+  await handleEconomyAction(env.economyCtx('mod_r', 'ensureProfile'));
+  await handleEconomyAction(env.economyCtx('mem_r', 'ensureProfile'));
+  await handleAdminAction(env.adminCtx('owner_r', 'adminUpdateUser', { targetUid: 'mod_r', updates: { role: 'moderator' } }));
+
+  // 1. Seed official rooms initially
+  await handleAdminAction(env.adminCtx('owner_r', 'ensureOfficialRooms'));
+  assert.equal(env.db.get('rooms')?.has('official_cafe'), true);
+  assert.equal(env.db.get('rooms')?.has('official_night'), true);
+  assert.equal(env.db.get('rooms')?.has('official_culture'), true);
+
+  // 2. Owner deletes official_cafe (while moderator/member remain blocked)
+  await assert.rejects(
+    () => handleAdminAction(env.adminCtx('mod_r', 'deleteRoomAsOwner', { roomId: 'official_cafe' })),
+    (err: unknown) => err instanceof AdminHttpError && err.status === 403
+  );
+  await handleAdminAction(env.adminCtx('owner_r', 'deleteRoomAsOwner', { roomId: 'official_cafe' }));
+  assert.equal(env.db.get('rooms')?.has('official_cafe'), false);
+
+  // 3. Subsequent ensureOfficialRooms calls on reload/login by moderator or owner MUST NOT recreate official_cafe
+  await handleAdminAction(env.adminCtx('mod_r', 'ensureOfficialRooms'));
+  await handleAdminAction(env.adminCtx('owner_r', 'ensureOfficialRooms'));
+  assert.equal(env.db.get('rooms')?.has('official_cafe'), false);
+  assert.equal(env.db.get('rooms')?.has('official_night'), true);
+  assert.equal(env.db.get('rooms')?.has('official_culture'), true);
+
+  // 4. Joining or messaging the deleted room rejects with 404 and does not recreate it
+  await assert.rejects(
+    () => handleEconomyAction(env.economyCtx('mem_r', 'joinRoom', { roomId: 'official_cafe' })),
+    (err: unknown) => err instanceof HttpError && err.status === 404
+  );
+  await assert.rejects(
+    () => handleEconomyAction(env.economyCtx('owner_r', 'sendRoomMessage', { roomId: 'official_cafe', text: 'hello' })),
+    (err: unknown) => err instanceof HttpError && err.status === 404
+  );
+  assert.equal(env.db.get('rooms')?.has('official_cafe'), false);
+
+  // 5. Primary room record is deleted BEFORE message cascade so even if room_messages listRows fails, room stays gone
+  const { roomId: customRoomId } = await handleEconomyAction(
+    env.economyCtx('owner_r', 'createMemberRoom', { name: 'جروب اختبار حذف', description: '', category: 'عام', theme: 'emerald' })
+  );
+  const baseCtx = env.adminCtx('owner_r', 'deleteRoomAsOwner', { roomId: customRoomId });
+  const failingMessagesTablesDB = {
+    ...baseCtx.tablesDB,
+    async listRows(params: { databaseId: string; tableId: string; queries?: unknown[] }) {
+      if (params.tableId === 'room_messages') {
+        throw new Error('simulated room_messages timeout');
+      }
+      return baseCtx.tablesDB.listRows(params as never);
+    },
+  };
+  await handleAdminAction({ ...baseCtx, tablesDB: failingMessagesTablesDB });
+  assert.equal(env.db.get('rooms')?.has(String(customRoomId)), false);
+
+  // 6. Verify realtime.ts replays buffered realtime events after loadInitial so stale snapshots cannot restore deleted rows
+  const realtimeSource = fs.readFileSync(path.join(ROOT_DIR, 'src/appwrite/realtime.ts'), 'utf8');
+  assert.match(realtimeSource, /bufferedRealtimeEvents/);
+  assert.match(realtimeSource, /if\s*\(loadingInitial\)\s*\{\s*bufferedRealtimeEvents\.push/);
+});
+
+
 

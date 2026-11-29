@@ -563,7 +563,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   };
 
   return (
-    <section className={`flex-1 flex flex-col min-h-0 h-full ${themeStyle.bg}`}>
+    <section
+      className={`flex-1 flex flex-col min-h-0 h-full ${
+        isEmbedded ? 'fadfada-mobile-nav-offset' : ''
+      } ${themeStyle.bg}`}
+    >
       {/* Compact WhatsApp-style Peer Header */}
       <header className="px-3 sm:px-5 py-2.5 bg-white dark:bg-[#121B20] border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -745,7 +749,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       )}
 
       {/* Messages Feed */}
-      <div className="flex-1 overflow-y-auto fadfada-scroll px-3 sm:px-5 py-3.5 space-y-2.5">
+      <div className="flex-1 min-h-0 overflow-y-auto fadfada-scroll px-3 sm:px-5 py-3.5 space-y-2.5">
         {loadingMessages ? (
           <SectionSkeleton rows={4} />
         ) : visibleMessages.length === 0 ? (
@@ -1122,7 +1126,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       )}
 
       {/* Slim Composer */}
-      <footer className="px-3 sm:px-4 py-2.5 bg-white dark:bg-[#121B20] border-t border-slate-200/80 dark:border-white/10 shrink-0">
+      <footer
+        className={`px-3 sm:px-4 py-2.5 bg-white dark:bg-[#121B20] border-t border-slate-200/80 dark:border-white/10 shrink-0 ${
+          !isEmbedded ? 'pb-[max(0.625rem,env(safe-area-inset-bottom,0px))]' : ''
+        }`}
+      >
         {(replyTo || editingMsg) && (
           <div className="mb-1.5 px-3 py-1 rounded-lg bg-[#F2F4F7] dark:bg-[#18242B] flex items-center justify-between text-xs">
             <span className="truncate font-medium">
@@ -1317,7 +1325,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               }
             }}
             placeholder={isWhisperMode ? 'اكتب همسة سرية...' : 'اكتب رسالتك هنا...'}
-            className="flex-1 min-h-[40px] max-h-28 px-3.5 py-2 rounded-lg border border-slate-200/80 dark:border-white/10 bg-[#F2F4F7] dark:bg-[#0B1114] text-sm resize-none focus:outline-none focus:ring-2 focus:ring-[#0B7A62]"
+            className="flex-1 min-w-0 min-h-[40px] max-h-28 px-3.5 py-2 rounded-lg border border-slate-200/80 dark:border-white/10 bg-[#F2F4F7] dark:bg-[#0B1114] text-sm resize-none focus:outline-none focus:ring-2 focus:ring-[#0B7A62]"
           />
           <button
             type="submit"

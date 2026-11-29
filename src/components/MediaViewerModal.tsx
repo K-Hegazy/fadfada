@@ -33,14 +33,14 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/88 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 overflow-y-auto flex bg-black/88 backdrop-blur-sm p-3 sm:p-4 fadfada-safe-top fadfada-safe-bottom"
       role="dialog"
       aria-modal="true"
       aria-label="عارض الوسائط"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl flex flex-col items-center gap-3"
+        className="m-auto w-full max-w-3xl flex flex-col items-center gap-3"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="w-full flex items-center justify-between gap-3 text-white">
@@ -73,14 +73,14 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
               autoPlay
               playsInline
               controlsList={isViewOnce ? 'nodownload' : undefined}
-              className="max-h-[78vh] w-full rounded-lg object-contain bg-black"
+              className="max-h-[74vh] max-h-[74dvh] w-full rounded-lg object-contain bg-black"
             />
           ) : (
             <img
               src={safeUrl}
               alt={caption || 'وسائط مرفقة'}
               referrerPolicy="no-referrer"
-              className="max-h-[78vh] max-w-full rounded-lg object-contain select-none"
+              className="max-h-[74vh] max-h-[74dvh] max-w-full rounded-lg object-contain select-none"
             />
           )}
         </div>

@@ -60,6 +60,9 @@ export const OFFICIAL_ROOMS_SEED = [
   { id: 'official_culture', name: 'ركن الكتب والثقافة', description: 'مناقشات الكتب والأفلام والاهتمامات الفكرية', category: 'ثقافة', theme: 'sand', pinnedMessage: 'ما الكتاب الذي تقرأه هذا الأسبوع؟' },
 ];
 
+export const OFFICIAL_ROOMS_SEED_STATE_ROW_ID = 'official_rooms_seed_state';
+const OFFICIAL_ROOM_SEED_IDS = new Set(OFFICIAL_ROOMS_SEED.map((r) => r.id));
+
 export class AdminHttpError extends Error {
   constructor(status, message) {
     super(message);
@@ -227,6 +230,55 @@ async function cleanupOrphanStorageFiles({
   return deletedFiles;
 }
 
+async function getOfficialRoomsSeedState(tablesDB, databaseId, tables) {
+  if (!tables?.siteSettings) {
+    return { seededIds: [], deletedIds: [] };
+  }
+  const row = await getRowOrNull(
+    tablesDB,
+    databaseId,
+    tables.siteSettings,
+    OFFICIAL_ROOMS_SEED_STATE_ROW_ID
+  );
+  const parsed = parseJson(row?.adsJson, {});
+  const seededIds = Array.isArray(parsed?.seededIds)
+    ? parsed.seededIds.map(String).filter(Boolean)
+    : [];
+  const deletedIds = Array.isArray(parsed?.deletedIds)
+    ? parsed.deletedIds.map(String).filter(Boolean)
+    : [];
+  return { seededIds, deletedIds };
+}
+
+async function saveOfficialRoomsSeedState({
+  tablesDB,
+  databaseId,
+  tables,
+  Permission,
+  Role,
+  seededIds,
+  deletedIds,
+  nowIso,
+}) {
+  if (!tables?.siteSettings) return;
+  const payload = {
+    seededIds: Array.from(new Set(seededIds.map(String).filter(Boolean))),
+    deletedIds: Array.from(new Set(deletedIds.map(String).filter(Boolean))),
+  };
+  const permissions =
+    Permission && Role ? [Permission.read(Role.users())] : undefined;
+  await tablesDB.upsertRow({
+    databaseId,
+    tableId: tables.siteSettings,
+    rowId: OFFICIAL_ROOMS_SEED_STATE_ROW_ID,
+    data: {
+      adsJson: JSON.stringify(payload),
+      updatedAt: nowIso || new Date().toISOString(),
+    },
+    ...(permissions ? { permissions } : {}),
+  });
+}
+
 async function deleteRoomWithMessagesCascade({
   roomId,
   tablesDB,
@@ -234,11 +286,37 @@ async function deleteRoomWithMessagesCascade({
   databaseId,
   bucketId,
   tables,
+  Permission,
+  Role,
   Query,
+  nowIso,
 }) {
   const room = await getRowOrNull(tablesDB, databaseId, tables.rooms, roomId);
   if (!room) {
     throw new AdminHttpError(404, 'الجروب غير موجود.');
+  }
+
+  // Delete the primary group record first so it is permanently removed immediately
+  // and cannot accept new joins/messages or survive slow/partial message cleanup.
+  await tablesDB.deleteRow({
+    databaseId,
+    tableId: tables.rooms,
+    rowId: roomId,
+  });
+
+  // Record deletion of any seeded/official room so ensureOfficialRooms never recreates it.
+  if (OFFICIAL_ROOM_SEED_IDS.has(roomId) || room.isOfficial) {
+    const state = await getOfficialRoomsSeedState(tablesDB, databaseId, tables);
+    await saveOfficialRoomsSeedState({
+      tablesDB,
+      databaseId,
+      tables,
+      Permission,
+      Role,
+      seededIds: [...state.seededIds, roomId],
+      deletedIds: [...state.deletedIds, roomId],
+      nowIso: nowIso || new Date().toISOString(),
+    });
   }
 
   const candidateFileIds = new Set();
@@ -250,45 +328,50 @@ async function deleteRoomWithMessagesCascade({
       const queries = Query?.equal
         ? [Query.equal('roomId', roomId), ...(Query.limit ? [Query.limit(100)] : [])]
         : [];
-      const res = await tablesDB.listRows({
-        databaseId,
-        tableId: tables.roomMessages,
-        queries,
-      });
-      const rows = (res?.rows || []).filter(
-        (r) => String(r.roomId || '') === roomId && !seenFailed.has(r.$id)
-      );
+      let rows = [];
+      try {
+        const res = await tablesDB.listRows({
+          databaseId,
+          tableId: tables.roomMessages,
+          queries,
+        });
+        rows = (res?.rows || []).filter(
+          (r) => String(r.roomId || '') === roomId && !seenFailed.has(r.$id)
+        );
+      } catch {
+        break;
+      }
       if (rows.length === 0) break;
 
       let deletedInRound = 0;
-      for (const msg of rows) {
-        const fileId = extractStorageFileId(msg.mediaUrl, bucketId);
-        if (fileId) candidateFileIds.add(fileId);
-        try {
-          await tablesDB.deleteRow({
-            databaseId,
-            tableId: tables.roomMessages,
-            rowId: msg.$id,
-          });
-          deletedMessagesCount += 1;
-          deletedInRound += 1;
-        } catch (err) {
-          if (err?.code === 404) {
-            deletedInRound += 1;
-          } else {
-            seenFailed.add(msg.$id);
-          }
-        }
+      const chunkSize = 10;
+      for (let i = 0; i < rows.length; i += chunkSize) {
+        const chunk = rows.slice(i, i + chunkSize);
+        await Promise.all(
+          chunk.map(async (msg) => {
+            const fileId = extractStorageFileId(msg.mediaUrl, bucketId);
+            if (fileId) candidateFileIds.add(fileId);
+            try {
+              await tablesDB.deleteRow({
+                databaseId,
+                tableId: tables.roomMessages,
+                rowId: msg.$id,
+              });
+              deletedMessagesCount += 1;
+              deletedInRound += 1;
+            } catch (err) {
+              if (err?.code === 404) {
+                deletedInRound += 1;
+              } else {
+                seenFailed.add(msg.$id);
+              }
+            }
+          })
+        );
       }
       if (deletedInRound === 0) break;
     }
   }
-
-  await tablesDB.deleteRow({
-    databaseId,
-    tableId: tables.rooms,
-    rowId: roomId,
-  });
 
   const deletedFilesCount = await cleanupOrphanStorageFiles({
     tablesDB,
@@ -387,7 +470,15 @@ export async function handleAdminAction(ctx) {
   }
 
   if (action === 'ensureOfficialRooms') {
+    const state = await getOfficialRoomsSeedState(tablesDB, databaseId, tables);
+    const seededSet = new Set(state.seededIds);
+    const deletedSet = new Set(state.deletedIds);
+    let stateChanged = false;
+
     for (const seed of OFFICIAL_ROOMS_SEED) {
+      if (deletedSet.has(seed.id) || seededSet.has(seed.id)) {
+        continue;
+      }
       const existing = await getRowOrNull(tablesDB, databaseId, tables.rooms, seed.id);
       if (!existing) {
         await tablesDB.createRow({
@@ -410,6 +501,21 @@ export async function handleAdminAction(ctx) {
           permissions: [Permission.read(Role.users()), Permission.update(Role.users())],
         });
       }
+      seededSet.add(seed.id);
+      stateChanged = true;
+    }
+
+    if (stateChanged) {
+      await saveOfficialRoomsSeedState({
+        tablesDB,
+        databaseId,
+        tables,
+        Permission,
+        Role,
+        seededIds: Array.from(seededSet),
+        deletedIds: Array.from(deletedSet),
+        nowIso,
+      });
     }
     return { ok: true };
   }
@@ -792,7 +898,10 @@ export async function handleAdminAction(ctx) {
       databaseId,
       bucketId,
       tables,
+      Permission,
+      Role,
       Query,
+      nowIso,
     });
   }
 
@@ -814,7 +923,10 @@ export async function handleAdminAction(ctx) {
         databaseId,
         bucketId,
         tables,
+        Permission,
+        Role,
         Query,
+        nowIso,
       });
     }
     await tablesDB.deleteRow({ databaseId, tableId: tables[tableKey], rowId });

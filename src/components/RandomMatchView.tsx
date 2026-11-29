@@ -298,7 +298,7 @@ export const RandomMatchView: React.FC = () => {
     const mins = Math.floor(secondsLeft / 60);
     const secs = String(secondsLeft % 60).padStart(2, '0');
     return (
-      <div className="flex-1 flex flex-col min-h-0 h-full pb-14 md:pb-0">
+      <div className="flex-1 flex flex-col min-h-0 h-full fadfada-mobile-nav-offset">
         <div className="px-3 sm:px-5 py-2.5 bg-white dark:bg-[#121B20] border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-3 shrink-0">
           <div>
             <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-slate-50">
@@ -330,7 +330,7 @@ export const RandomMatchView: React.FC = () => {
         )}
         {session.mode === 'voice' && <audio ref={remoteAudioRef} autoPlay className="hidden" />}
 
-        <div className="flex-1 overflow-y-auto fadfada-scroll p-3 sm:p-4 space-y-2">
+        <div className="flex-1 min-h-0 overflow-y-auto fadfada-scroll p-3 sm:p-4 space-y-2">
           {messages.map((m) => {
             const mine = m.senderId === profile.uid;
             return (
@@ -367,7 +367,7 @@ export const RandomMatchView: React.FC = () => {
             value={msgText}
             onChange={(e) => setMsgText(e.target.value)}
             placeholder="اكتب رسالة لشريكك..."
-            className="flex-1 min-h-[40px] px-3.5 rounded-lg border border-slate-200/80 dark:border-white/10 bg-[#F2F4F7] dark:bg-[#0B1114] text-sm focus:outline-none focus:ring-2 focus:ring-[#0B7A62]"
+            className="flex-1 min-w-0 min-h-[40px] px-3.5 rounded-lg border border-slate-200/80 dark:border-white/10 bg-[#F2F4F7] dark:bg-[#0B1114] text-sm focus:outline-none focus:ring-2 focus:ring-[#0B7A62]"
           />
           <button
             type="submit"

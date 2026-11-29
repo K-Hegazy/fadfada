@@ -442,8 +442,8 @@ export const TasksView: React.FC = () => {
 
       {/* Sponsor Ad View Modal */}
       {sponsorAdOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-xl bg-white dark:bg-[#121B20] border border-slate-200/80 dark:border-white/10 p-5 space-y-3.5 shadow-2xl fadfada-modal-in">
+        <div className="fixed inset-0 z-50 overflow-y-auto flex bg-black/55 backdrop-blur-xs p-3 sm:p-4 fadfada-safe-top fadfada-safe-bottom">
+          <div className="m-auto w-full max-w-md fadfada-modal-max-h overflow-y-auto fadfada-scroll rounded-xl bg-white dark:bg-[#121B20] border border-slate-200/80 dark:border-white/10 p-5 space-y-3.5 shadow-2xl fadfada-modal-in">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-sm sm:text-base font-bold">رسالة راعي المجتمع</h3>
               <button

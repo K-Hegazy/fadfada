@@ -17,7 +17,7 @@ export const NotificationsDrawer: React.FC = () => {
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-xs">
-      <div className="w-full max-w-md h-full bg-white dark:bg-[#121B20] border-r border-slate-200/80 dark:border-white/10 flex flex-col shadow-2xl fadfada-enter">
+      <div className="w-full max-w-md h-full fadfada-safe-top fadfada-safe-bottom bg-white dark:bg-[#121B20] border-r border-slate-200/80 dark:border-white/10 flex flex-col shadow-2xl fadfada-enter">
         <div className="px-4 py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-[#E6F4F0] dark:bg-[#14332C] text-[#0B7A62] dark:text-[#34D399] flex items-center justify-center">

@@ -387,6 +387,7 @@ export const AdminPanelView: React.FC = () => {
     setDeletingRoomId(target.id);
     try {
       await deleteRoomAsOwner(target.id);
+      setRooms((prev) => prev.filter((r) => r.id !== target.id));
       setConfirmDeleteRoom(null);
       setFeedback(`تم حذف الجروب "${target.name}" وجميع رسائله بنجاح.`);
     } catch (err) {
@@ -1667,8 +1668,8 @@ export const AdminPanelView: React.FC = () => {
       </div>
 
       {confirmDeleteRoom && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#121A17] border border-stone-200/80 dark:border-white/10 p-5 space-y-4 shadow-2xl fadfada-modal-in">
+        <div className="fixed inset-0 z-50 overflow-y-auto flex bg-black/55 backdrop-blur-xs p-3 sm:p-4 fadfada-safe-top fadfada-safe-bottom">
+          <div className="m-auto w-full max-w-sm fadfada-modal-max-h overflow-y-auto fadfada-scroll rounded-2xl bg-white dark:bg-[#121A17] border border-stone-200/80 dark:border-white/10 p-5 space-y-4 shadow-2xl fadfada-modal-in">
             <h3 className="font-display text-base font-bold text-stone-900 dark:text-stone-50">
               هل أنت متأكد من حذف هذا الجروب؟
             </h3>

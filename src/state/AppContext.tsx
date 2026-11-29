@@ -276,15 +276,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         const pendingOpts = pendingEnsureOptionsRef.current ?? undefined;
         pendingEnsureOptionsRef.current = null;
-        const detectedCountry =
-          getCachedDetectedCountry() ?? (await detectUserCountry().catch(() => null));
-        console.info('[GeoSync] setupUserSession detectedCountry:', detectedCountry);
+        const cachedCountry = getCachedDetectedCountry();
+        console.info('[GeoSync] setupUserSession cachedCountry:', cachedCountry);
         if (!cancelled) {
-          setCountryDetectionFailed(detectedCountry === null);
+          setCountryDetectionFailed(cachedCountry === null);
+        }
+        if (!cachedCountry) {
+          // Run country detection in the background so slow/blocked geo providers never block login/profile setup
+          void detectUserCountry()
+            .then((detected) => {
+              if (cancelled) return;
+              setCountryDetectionFailed(detected === null);
+              if (detected) {
+                setGeoDetectionTick((n) => n + 1);
+              }
+            })
+            .catch(() => {
+              if (!cancelled) {
+                setCountryDetectionFailed(true);
+              }
+            });
         }
         const ensuredProfile = await ensureUserProfile(authUser, {
           ...pendingOpts,
-          ...(detectedCountry ? { detectedCountry } : {}),
+          ...(cachedCountry ? { detectedCountry: cachedCountry } : {}),
         });
         console.info('[GeoSync] ensureUserProfile result:', ensuredProfile
           ? {

@@ -140,10 +140,10 @@ export const StoriesBar: React.FC = () => {
 
       {/* Create Story Modal */}
       {createOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 overflow-y-auto flex bg-black/55 backdrop-blur-xs p-3 sm:p-4 fadfada-safe-top fadfada-safe-bottom">
           <form
             onSubmit={handlePublish}
-            className="w-full max-w-md bg-white dark:bg-[#121B20] border border-slate-200/80 dark:border-white/10 rounded-xl p-5 space-y-3.5 shadow-xl fadfada-modal-in"
+            className="m-auto w-full max-w-md fadfada-modal-max-h overflow-y-auto fadfada-scroll bg-white dark:bg-[#121B20] border border-slate-200/80 dark:border-white/10 rounded-xl p-5 space-y-3.5 shadow-xl fadfada-modal-in"
           >
             <div className="flex items-center justify-between">
               <div>
@@ -239,8 +239,8 @@ export const StoriesBar: React.FC = () => {
 
       {/* Story Viewer Modal */}
       {activeStory && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4">
-          <div className="w-full max-w-md rounded-xl overflow-hidden bg-slate-900 text-white relative shadow-2xl fadfada-modal-in">
+        <div className="fixed inset-0 z-50 overflow-y-auto flex bg-black/90 p-2 sm:p-4 fadfada-safe-top fadfada-safe-bottom">
+          <div className="m-auto w-full max-w-md fadfada-modal-max-h flex flex-col rounded-xl overflow-hidden bg-slate-900 text-white relative shadow-2xl fadfada-modal-in">
             <div className="absolute top-2 inset-x-3 z-20 flex gap-1">
               {stories.map((s, i) => (
                 <div
@@ -287,10 +287,10 @@ export const StoriesBar: React.FC = () => {
               </div>
             </div>
 
-            <div className="min-h-[420px] flex items-center justify-center">
+            <div className="flex-1 min-h-0 overflow-y-auto flex items-center justify-center">
               {activeStory.type === 'text' ? (
                 <div
-                  className="w-full min-h-[420px] flex items-center justify-center p-8 text-center text-lg font-medium leading-relaxed"
+                  className="w-full min-h-[240px] sm:min-h-[400px] flex items-center justify-center p-6 sm:p-8 text-center text-base sm:text-lg font-medium leading-relaxed"
                   style={{ backgroundColor: activeStory.bgColor || '#0B7A62' }}
                 >
                   {activeStory.text}
@@ -301,7 +301,7 @@ export const StoriesBar: React.FC = () => {
                     src={activeStory.mediaUrl}
                     alt={activeStory.authorName}
                     referrerPolicy="no-referrer"
-                    className="w-full max-h-[500px] object-contain"
+                    className="w-full max-h-[58vh] max-h-[58dvh] sm:max-h-[500px] object-contain"
                   />
                   {activeStory.text && (
                     <p className="p-4 text-center text-sm bg-black/60">{activeStory.text}</p>
@@ -312,7 +312,7 @@ export const StoriesBar: React.FC = () => {
                   src={activeStory.mediaUrl}
                   controls
                   autoPlay
-                  className="w-full max-h-[500px]"
+                  className="w-full max-h-[58vh] max-h-[58dvh] sm:max-h-[500px]"
                 />
               )}
             </div>

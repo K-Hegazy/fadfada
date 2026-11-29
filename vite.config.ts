@@ -52,6 +52,33 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      target: ['es2019', 'chrome80', 'safari13'],
+      cssTarget: ['chrome80', 'safari13'],
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'react-vendor',
+                test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+                priority: 30,
+              },
+              {
+                name: 'appwrite-vendor',
+                test: /node_modules[\\/]appwrite[\\/]/,
+                priority: 25,
+              },
+              {
+                name: 'icons-vendor',
+                test: /node_modules[\\/]lucide-react[\\/]/,
+                priority: 20,
+              },
+            ],
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(ROOT_DIR, '.'),

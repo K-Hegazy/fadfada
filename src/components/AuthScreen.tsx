@@ -237,10 +237,10 @@ export const AuthScreen: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F2F4F7] dark:bg-[#0B1114] text-[#0F172A] dark:text-[#F1F5F9]">
+    <div className="fadfada-min-dvh fadfada-safe-bottom flex flex-col bg-[#F2F4F7] dark:bg-[#0B1114] text-[#0F172A] dark:text-[#F1F5F9] overflow-x-hidden">
       {/* Compact Portal Header */}
-      <header className="w-full bg-white dark:bg-[#121B20] border-b border-slate-200/80 dark:border-white/10">
-        <div className="max-w-5xl mx-auto px-4 h-12 flex items-center justify-between gap-3">
+      <header className="w-full bg-white dark:bg-[#121B20] border-b border-slate-200/80 dark:border-white/10 fadfada-safe-top">
+        <div className="max-w-5xl mx-auto px-4 min-h-12 h-12 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <div className="w-7 h-7 rounded-lg bg-[#0B7A62] text-white flex items-center justify-center font-display font-bold text-sm">
               ف
@@ -572,13 +572,13 @@ export const AuthScreen: React.FC = () => {
       {/* Guest Entry Modal (18+ & Terms Enforcement) */}
       {showGuestModal && (
         <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-40 overflow-y-auto flex bg-black/55 backdrop-blur-xs p-3 sm:p-4 fadfada-safe-top fadfada-safe-bottom"
           role="dialog"
           aria-modal="true"
           aria-label="تسجيل الدخول كضيف"
         >
-          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#121B20] border border-slate-200/80 dark:border-white/10 shadow-2xl overflow-hidden fadfada-modal-in">
-            <header className="px-4 py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between">
+          <div className="m-auto w-full max-w-md fadfada-modal-max-h flex flex-col rounded-2xl bg-white dark:bg-[#121B20] border border-slate-200/80 dark:border-white/10 shadow-2xl overflow-hidden fadfada-modal-in">
+            <header className="px-4 py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
                 <UserCheck className="w-4 h-4 text-[#0B7A62] dark:text-[#34D399]" />
                 <h2 className="font-display text-sm sm:text-base font-bold">
@@ -595,7 +595,7 @@ export const AuthScreen: React.FC = () => {
               </button>
             </header>
 
-            <form onSubmit={handleGuestSubmit} className="p-4 sm:p-5 space-y-3 text-xs">
+            <form onSubmit={handleGuestSubmit} className="flex-1 min-h-0 overflow-y-auto fadfada-scroll p-4 sm:p-5 space-y-3 text-xs">
               <p className="p-2.5 rounded-lg bg-[#F2F4F7] dark:bg-[#0B1114] text-slate-600 dark:text-slate-300 leading-relaxed">
                 حساب الضيف مخصص للتجربة والدردشة المباشرة. لا يمتلك الضيف عملات أو ميزات المتجر والهدايا، ويمكنك ترقية الحساب إلى عضو دائم في أي وقت.
               </p>

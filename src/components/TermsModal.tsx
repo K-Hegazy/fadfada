@@ -82,12 +82,12 @@ export const TermsModal: React.FC<TermsModalProps> = ({ open, onClose, onAccept 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-4"
+      className="fixed inset-0 z-50 overflow-y-auto flex bg-black/60 backdrop-blur-xs p-3 sm:p-4 fadfada-safe-top fadfada-safe-bottom"
       role="dialog"
       aria-modal="true"
       aria-label="الشروط والأحكام وسياسة الاستخدام"
     >
-      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-[#121B20] border border-slate-200/80 dark:border-white/10 shadow-2xl overflow-hidden fadfada-modal-in">
+      <div className="m-auto w-full max-w-2xl fadfada-modal-max-h flex flex-col rounded-2xl bg-white dark:bg-[#121B20] border border-slate-200/80 dark:border-white/10 shadow-2xl overflow-hidden fadfada-modal-in">
         {/* Header */}
         <header className="px-4 sm:px-5 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-3 shrink-0 bg-[#F2F4F7]/60 dark:bg-[#0B1114]/60">
           <div className="flex items-center gap-2.5 min-w-0">
