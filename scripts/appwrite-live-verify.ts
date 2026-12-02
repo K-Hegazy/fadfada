@@ -119,9 +119,12 @@ async function runLiveVerify(): Promise<void> {
   const serverUsers = new ServerUsers(serverClient);
 
   const createdUserIds: string[] = [];
+  const createdRoomIds: string[] = [];
   const createdRowCleanups: Array<{ tableId: string; rowId: string; client?: ClientTablesDB }> = [];
   const createdFileIds: Array<{ fileId: string; client?: ClientStorage }> = [];
   const failures: string[] = [];
+  let ownerAccount: ClientAccount | null = null;
+  let ownerFns: ClientFunctions | null = null;
 
   const check = async (label: string, fn: () => Promise<void>): Promise<boolean> => {
     try {
@@ -137,34 +140,90 @@ async function runLiveVerify(): Promise<void> {
   };
 
   const cleanup = async () => {
+    await ownerAccount?.deleteSession({ sessionId: 'current' }).catch(() => {});
+
     for (const item of createdFileIds) {
       await serverStorage
         .deleteFile({ bucketId: resources.bucketId, fileId: item.fileId })
         .catch(() => item.client?.deleteFile({ bucketId: resources.bucketId, fileId: item.fileId }))
         .catch(() => {});
     }
-    for (const uid of createdUserIds) {
-      for (const tbl of [resources.tables.dailyClaims, resources.tables.notifications, resources.tables.matchQueue]) {
-        const list = await serverTables
-          .listRows({ databaseId: resources.databaseId, tableId: tbl, queries: [ServerQuery.limit(50)] })
-          .catch(() => ({ rows: [] }));
-        for (const r of list.rows) {
-          const rowObj = r as { $id: string; uid?: string; userId?: string; recipientId?: string; senderId?: string };
-          if (rowObj.uid === uid || rowObj.userId === uid || rowObj.recipientId === uid || rowObj.senderId === uid) {
-            await serverTables
-              .deleteRow({ databaseId: resources.databaseId, tableId: tbl, rowId: rowObj.$id })
-              .catch(() => {});
-          }
-        }
-      }
-      const txList = await serverTables
-        .listRows({ databaseId: resources.databaseId, tableId: resources.tables.coinTransactions, queries: [ServerQuery.limit(50)] })
+    for (const roomId of createdRoomIds) {
+      const msgList = await serverTables
+        .listRows({
+          databaseId: resources.databaseId,
+          tableId: resources.tables.roomMessages,
+          queries: [ServerQuery.equal('roomId', roomId), ServerQuery.limit(100)],
+        })
         .catch(() => ({ rows: [] }));
-      for (const r of txList.rows) {
-        const rowObj = r as { $id: string; senderId?: string; recipientId?: string };
-        if (rowObj.senderId === uid || rowObj.recipientId === uid) {
+      for (const m of msgList.rows) {
+        await serverTables
+          .deleteRow({
+            databaseId: resources.databaseId,
+            tableId: resources.tables.roomMessages,
+            rowId: String((m as { $id: string }).$id),
+          })
+          .catch(() => {});
+      }
+    }
+    for (const uid of createdUserIds) {
+      const claimList = await serverTables
+        .listRows({
+          databaseId: resources.databaseId,
+          tableId: resources.tables.dailyClaims,
+          queries: [ServerQuery.equal('uid', uid), ServerQuery.limit(100)],
+        })
+        .catch(() => ({ rows: [] }));
+      for (const r of claimList.rows) {
+        await serverTables
+          .deleteRow({
+            databaseId: resources.databaseId,
+            tableId: resources.tables.dailyClaims,
+            rowId: String((r as { $id: string }).$id),
+          })
+          .catch(() => {});
+      }
+
+      const notifList = await serverTables
+        .listRows({
+          databaseId: resources.databaseId,
+          tableId: resources.tables.notifications,
+          queries: [ServerQuery.equal('recipientId', uid), ServerQuery.limit(100)],
+        })
+        .catch(() => ({ rows: [] }));
+      for (const r of notifList.rows) {
+        await serverTables
+          .deleteRow({
+            databaseId: resources.databaseId,
+            tableId: resources.tables.notifications,
+            rowId: String((r as { $id: string }).$id),
+          })
+          .catch(() => {});
+      }
+
+      await serverTables
+        .deleteRow({
+          databaseId: resources.databaseId,
+          tableId: resources.tables.matchQueue,
+          rowId: uid,
+        })
+        .catch(() => {});
+
+      for (const field of ['senderId', 'recipientId'] as const) {
+        const txList = await serverTables
+          .listRows({
+            databaseId: resources.databaseId,
+            tableId: resources.tables.coinTransactions,
+            queries: [ServerQuery.equal(field, uid), ServerQuery.limit(100)],
+          })
+          .catch(() => ({ rows: [] }));
+        for (const r of txList.rows) {
           await serverTables
-            .deleteRow({ databaseId: resources.databaseId, tableId: resources.tables.coinTransactions, rowId: rowObj.$id })
+            .deleteRow({
+              databaseId: resources.databaseId,
+              tableId: resources.tables.coinTransactions,
+              rowId: String((r as { $id: string }).$id),
+            })
             .catch(() => {});
         }
       }
@@ -187,6 +246,27 @@ async function runLiveVerify(): Promise<void> {
   ) => {
     const exec = await fns.createExecution({
       functionId: resources.economyFunctionId,
+      body: JSON.stringify({ action, ...payload }),
+      async: false,
+      xpath: '/',
+      method: ExecutionMethod.POST,
+      headers: { 'content-type': 'application/json' },
+    });
+    const parsed = JSON.parse(exec.responseBody || '{}') as {
+      ok?: boolean;
+      data?: Record<string, unknown>;
+      error?: string;
+    };
+    return { status: exec.responseStatusCode, parsed, raw: exec.responseBody };
+  };
+
+  const execAdmin = async (
+    fns: ClientFunctions,
+    action: string,
+    payload: Record<string, unknown> = {}
+  ) => {
+    const exec = await fns.createExecution({
+      functionId: resources.adminFunctionId,
       body: JSON.stringify({ action, ...payload }),
       async: false,
       xpath: '/',
@@ -237,6 +317,18 @@ async function runLiveVerify(): Promise<void> {
       assert.ok(userIdxKeys.has('idx_role') && userIdxKeys.has('idx_last_seen'), 'Missing users indexes (idx_role, idx_last_seen)');
       assert.ok(msgIdxKeys.has('idx_msg_created'), 'Missing messages index (idx_msg_created)');
       assert.ok(roomMsgIdxKeys.has('idx_room_msg_created'), 'Missing room_messages index (idx_room_msg_created)');
+
+      const siteSettingsCols = await serverTables.listColumns({
+        databaseId: resources.databaseId,
+        tableId: resources.tables.siteSettings,
+        queries: [ServerQuery.limit(100)],
+      });
+      const siteSettingsColKeys = new Set(siteSettingsCols.columns.map((c) => c.key));
+      assert.ok(
+        siteSettingsColKeys.has('officialRoomsInitialized') &&
+          siteSettingsColKeys.has('deletedOfficialRoomIds'),
+        'Missing site_settings columns (officialRoomsInitialized, deletedOfficialRoomIds)'
+      );
 
       const econFn = await serverFunctions.get({ functionId: resources.economyFunctionId });
       const adminFn = await serverFunctions.get({ functionId: resources.adminFunctionId });
@@ -504,13 +596,15 @@ async function runLiveVerify(): Promise<void> {
       });
       assert.ok(ownerSessResp.ok, `Owner session creation failed: ${await ownerSessResp.text()}`);
       attachSessionFromResponse(ownerClient, ownerSessResp);
-      const ownerAccount = new ClientAccount(ownerClient);
-      const ownerMe = await ownerAccount.get();
+      const sessOwnerAccount = new ClientAccount(ownerClient);
+      const ownerMe = await sessOwnerAccount.get();
       assert.equal(ownerMe.$id, ownerAuth.$id);
       assert.equal(ownerEmails.has(String(ownerMe.email || '').toLowerCase()), true);
 
-      const ownerFns = new ClientFunctions(ownerClient);
-      const ownerEnsure = await execEconomy(ownerFns, 'ensureProfile');
+      const sessOwnerFns = new ClientFunctions(ownerClient);
+      ownerAccount = sessOwnerAccount;
+      ownerFns = sessOwnerFns;
+      const ownerEnsure = await execEconomy(sessOwnerFns, 'ensureProfile');
       assert.equal(ownerEnsure.parsed.ok, true, `Owner ensureProfile failed: ${ownerEnsure.raw}`);
       assert.equal(ownerEnsure.parsed.data?.role, 'owner');
 
@@ -521,20 +615,12 @@ async function runLiveVerify(): Promise<void> {
       });
       assert.equal(ownerDbRow.role, 'owner', `Expected owner row role='owner', got ${String(ownerDbRow.role)}`);
 
-      const ownerAdminExec = await ownerFns.createExecution({
-        functionId: resources.adminFunctionId,
-        body: JSON.stringify({ action: 'ensureStaffDefaults' }),
-        async: false,
-        xpath: '/',
-        method: ExecutionMethod.POST,
-        headers: { 'content-type': 'application/json' },
-      });
+      const ownerAdminExec = await execAdmin(sessOwnerFns, 'ensureStaffDefaults');
       assert.equal(
-        ownerAdminExec.responseStatusCode,
+        ownerAdminExec.status,
         200,
-        `Expected owner admin action HTTP 200, got ${ownerAdminExec.responseStatusCode}: ${ownerAdminExec.responseBody}`
+        `Expected owner admin action HTTP 200, got ${ownerAdminExec.status}: ${ownerAdminExec.raw}`
       );
-      await ownerAccount.deleteSession({ sessionId: 'current' }).catch(() => {});
 
       // Verify Non-owner CANNOT obtain owner permissions or call admin actions
       const nonOwnerRow = await tablesA.getRow({
@@ -543,19 +629,75 @@ async function runLiveVerify(): Promise<void> {
         rowId: userAId,
       });
       assert.notEqual(nonOwnerRow.role, 'owner');
-      const adminBlockExec = await fnsA.createExecution({
-        functionId: resources.adminFunctionId,
-        body: JSON.stringify({ action: 'adminUpdateUser', targetUid: userAId, updates: { coins: 99999 } }),
-        async: false,
-        xpath: '/',
-        method: ExecutionMethod.POST,
-        headers: { 'content-type': 'application/json' },
+      const adminBlockExec = await execAdmin(fnsA, 'adminUpdateUser', {
+        targetUid: userAId,
+        updates: { coins: 99999 },
       });
       assert.equal(
-        adminBlockExec.responseStatusCode,
+        adminBlockExec.status,
         403,
-        `Expected 403 for non-owner, got ${adminBlockExec.responseStatusCode}: ${adminBlockExec.responseBody}`
+        `Expected 403 for non-owner, got ${adminBlockExec.status}: ${adminBlockExec.raw}`
       );
+    });
+
+    await check('Official Rooms Seed State (site_settings/global)', async () => {
+      assert.ok(ownerFns, 'Skipped because Owner session is not ready');
+      await assert.rejects(
+        () =>
+          serverTables.getRow({
+            databaseId: resources.databaseId,
+            tableId: resources.tables.siteSettings,
+            rowId: 'official_rooms_seed_state',
+          }),
+        (err: unknown) => (err as { code?: number })?.code === 404
+      );
+
+      const globalSettings = await serverTables.getRow({
+        databaseId: resources.databaseId,
+        tableId: resources.tables.siteSettings,
+        rowId: 'global',
+      });
+      assert.equal(
+        typeof globalSettings.officialRoomsInitialized,
+        'boolean',
+        'site_settings/global.officialRoomsInitialized must be boolean'
+      );
+      assert.ok(
+        Array.isArray(globalSettings.deletedOfficialRoomIds),
+        'site_settings/global.deletedOfficialRoomIds must be an array'
+      );
+
+      if (globalSettings.officialRoomsInitialized === true) {
+        const officialIds = ['official_cafe', 'official_night', 'official_culture'];
+        const existingBefore = new Set<string>();
+        for (const oid of officialIds) {
+          const row = await serverTables
+            .getRow({ databaseId: resources.databaseId, tableId: resources.tables.rooms, rowId: oid })
+            .catch(() => null);
+          if (row) existingBefore.add(oid);
+        }
+
+        const ensureRes = await execAdmin(ownerFns, 'ensureOfficialRooms');
+        assert.equal(ensureRes.status, 200, `ensureOfficialRooms failed: ${ensureRes.raw}`);
+        assert.equal(ensureRes.parsed.ok, true);
+        assert.equal(ensureRes.parsed.data?.alreadyInitialized, true);
+        assert.equal(ensureRes.parsed.data?.seededCount, 0);
+
+        for (const deletedId of globalSettings.deletedOfficialRoomIds as string[]) {
+          const recreated = await serverTables
+            .getRow({ databaseId: resources.databaseId, tableId: resources.tables.rooms, rowId: String(deletedId) })
+            .catch(() => null);
+          assert.equal(recreated, null, `Deleted official room ${deletedId} must not be recreated`);
+        }
+        for (const oid of officialIds) {
+          const existsAfter = Boolean(
+            await serverTables
+              .getRow({ databaseId: resources.databaseId, tableId: resources.tables.rooms, rowId: oid })
+              .catch(() => null)
+          );
+          assert.equal(existsAfter, existingBefore.has(oid), `Official room ${oid} existence changed unexpectedly`);
+        }
+      }
     });
 
     // 10. Realtime WebSocket & Private Chat A -> B
@@ -712,12 +854,57 @@ async function runLiveVerify(): Promise<void> {
 
     // 11. Room Chat (member room creation, server join/leave/meta + rich room messages & view-once)
     await check('Rooms & Room Chat', async () => {
-      assert.ok(economyReady, 'Blocked by missing function scopes on fadfada-economy');
+      assert.ok(economyReady && ownerFns, 'Blocked by missing function scopes or owner session');
       await execEconomy(fnsB, 'recordDailyTaskActivity', { kind: 'share' });
       await execEconomy(fnsB, 'recordDailyTaskActivity', { kind: 'ad_watch' });
       for (const taskKey of ['checkin', 'share', 'ad_watch']) {
         await execEconomy(fnsB, 'claimDailyReward', { taskKey });
       }
+
+      const globalSettings = await serverTables
+        .getRow({
+          databaseId: resources.databaseId,
+          tableId: resources.tables.siteSettings,
+          rowId: 'global',
+        })
+        .catch(() => null);
+      const roomCreationCost = Math.max(0, Math.floor(Number(globalSettings?.roomCreationCost ?? 150)));
+      const userBRowBefore = await serverTables.getRow({
+        databaseId: resources.databaseId,
+        tableId: resources.tables.users,
+        rowId: userBId,
+      });
+      const currentCoins = Number(userBRowBefore.coins ?? 0);
+
+      // Verify real balance enforcement is active when test user has insufficient coins
+      if (roomCreationCost > 0 && currentCoins < roomCreationCost) {
+        const insufficientRoomRes = await execEconomy(fnsB, 'createMemberRoom', {
+          name: 'غرفة برصيد غير كافٍ',
+          description: 'يجب رفضها',
+          category: 'عام',
+          theme: 'emerald',
+        });
+        assert.equal(
+          insufficientRoomRes.status,
+          400,
+          `Expected 400 when coins (${currentCoins}) < roomCreationCost (${roomCreationCost}), got ${insufficientRoomRes.status}`
+        );
+      }
+
+      // Grant the disposable test user sufficient test coins via server-authoritative Owner action
+      const targetTestCoins = Math.max(1500, currentCoins, roomCreationCost + 100);
+      const fundRes = await execAdmin(ownerFns, 'adminUpdateUser', {
+        targetUid: userBId,
+        updates: { coins: targetTestCoins },
+      });
+      assert.equal(fundRes.status, 200, `Owner test coin funding failed: ${fundRes.raw}`);
+      const fundedUserB = await serverTables.getRow({
+        databaseId: resources.databaseId,
+        tableId: resources.tables.users,
+        rowId: userBId,
+      });
+      assert.equal(Number(fundedUserB.coins ?? 0), targetTestCoins);
+
       const roomRes = await execEconomy(fnsB, 'createMemberRoom', {
         name: 'غرفة اختبار حي',
         description: 'تحقق آلي من الغرف',
@@ -727,7 +914,19 @@ async function runLiveVerify(): Promise<void> {
       assert.equal(roomRes.parsed.ok, true, `createMemberRoom failed: ${roomRes.raw}`);
       const roomId = String(roomRes.parsed.data?.roomId || '');
       assert.ok(roomId, 'createMemberRoom returned empty roomId');
+      createdRoomIds.push(roomId);
       createdRowCleanups.push({ tableId: resources.tables.rooms, rowId: roomId });
+
+      const userBAfterCreate = await serverTables.getRow({
+        databaseId: resources.databaseId,
+        tableId: resources.tables.users,
+        rowId: userBId,
+      });
+      assert.equal(
+        Number(userBAfterCreate.coins ?? 0),
+        targetTestCoins - roomCreationCost,
+        'createMemberRoom must deduct exact configured roomCreationCost'
+      );
 
       const joinRes = await execEconomy(fnsA, 'joinRoom', { roomId });
       assert.equal(joinRes.parsed.ok, true, `joinRoom failed: ${joinRes.raw}`);

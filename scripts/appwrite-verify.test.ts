@@ -1514,6 +1514,37 @@ test('Owner-configurable roomCreationCost enforces 0 (free), positive coin deduc
   assert.ok(paidRoom.roomId);
   memRow = await env.tablesDB.getRow({ databaseId: 'fadfada_db', tableId: 'users', rowId: 'mem_p' });
   assert.equal(memRow.coins, 80);
+
+  // 4. Set roomCreationCost = 1500 (production setting) -> 80 coins rejected (400), owner grants 1600 -> succeeds and leaves 100
+  await handleAdminAction(
+    env.adminCtx('owner_p', 'updateSiteSettings', { settings: { roomCreationCost: 1500 } })
+  );
+  await assert.rejects(
+    () =>
+      handleEconomyAction(
+        env.economyCtx('mem_p', 'createMemberRoom', { name: 'جروب 1500 مرفوض', description: '', category: 'عام', theme: 'emerald' })
+      ),
+    (err: unknown) => err instanceof HttpError && err.status === 400
+  );
+  await handleAdminAction(
+    env.adminCtx('owner_p', 'adminUpdateUser', { targetUid: 'mem_p', updates: { coins: 1600 } })
+  );
+  const highCostRoom = await handleEconomyAction(
+    env.economyCtx('mem_p', 'createMemberRoom', { name: 'جروب 1500 ناجح', description: '', category: 'عام', theme: 'emerald' })
+  );
+  assert.ok(highCostRoom.roomId);
+  memRow = await env.tablesDB.getRow({ databaseId: 'fadfada_db', tableId: 'users', rowId: 'mem_p' });
+  assert.equal(memRow.coins, 100);
+
+  // 5. Live verification script must fund test account via owner adminUpdateUser (>= 1500), never weaken roomCreationCost,
+  // verify officialRoomsInitialized/deletedOfficialRoomIds, and clean up created room/messages
+  const liveVerifySrc = fs.readFileSync(path.join(ROOT_DIR, 'scripts/appwrite-live-verify.ts'), 'utf8');
+  assert.match(liveVerifySrc, /Math\.max\(1500,/);
+  assert.match(liveVerifySrc, /adminUpdateUser/);
+  assert.doesNotMatch(liveVerifySrc, /updateSiteSettings/);
+  assert.match(liveVerifySrc, /officialRoomsInitialized/);
+  assert.match(liveVerifySrc, /deletedOfficialRoomIds/);
+  assert.match(liveVerifySrc, /createdRoomIds/);
 });
 
 test('IP Geolocation detects country via HTTPS, supports fallback & timeout, caches result, and never uses GPS or stores IP', async () => {
