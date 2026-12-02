@@ -125,6 +125,10 @@ function mapSiteSettingsRow(row: AppwriteRow): SiteSettings {
       ...rawAds,
     },
     siteLogoUrl: String(row.siteLogoUrl || ''),
+    officialRoomsInitialized: Boolean(row.officialRoomsInitialized),
+    deletedOfficialRoomIds: Array.isArray(row.deletedOfficialRoomIds)
+      ? row.deletedOfficialRoomIds.map(String).filter(Boolean)
+      : [],
     updatedAt: normalizeAppDate(row, 'updatedAt'),
   };
 }

@@ -460,6 +460,8 @@ export interface SiteSettings {
     feed_inline: AdSlotConfig;
   };
   siteLogoUrl?: string;
+  officialRoomsInitialized?: boolean;
+  deletedOfficialRoomIds?: string[];
   updatedAt: AppTimestamp;
 }
 

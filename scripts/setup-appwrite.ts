@@ -717,6 +717,8 @@ const TABLES_SCHEMA: TableSpec[] = [
       { kind: 'mediumtext', key: 'paymentMethodsJson', xdefault: '[]' },
       { kind: 'mediumtext', key: 'adsJson', xdefault: '{}' },
       { kind: 'varchar', key: 'siteLogoUrl', size: 600, xdefault: '' },
+      { kind: 'boolean', key: 'officialRoomsInitialized', xdefault: false },
+      { kind: 'varchar', key: 'deletedOfficialRoomIds', size: 64, array: true },
       { kind: 'varchar', key: 'updatedAt', size: 48, xdefault: '' },
     ],
   },
@@ -1009,6 +1011,13 @@ async function run(): Promise<void> {
     const missingCols = table.columns.filter((col) => !existingColKeys.has(col.key));
     for (const col of missingCols) {
       await ensureColumn(actualDatabaseId, actualTableId, col);
+    }
+    if (missingCols.length > 0) {
+      await waitForColumnsAvailable(
+        actualDatabaseId,
+        actualTableId,
+        missingCols.map((c) => c.key)
+      );
     }
 
     if (table.indexes && table.indexes.length > 0) {

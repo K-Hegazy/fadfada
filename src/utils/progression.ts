@@ -139,6 +139,8 @@ export const DEFAULT_SITE_SETTINGS: Omit<SiteSettings, 'updatedAt'> = {
     feed_inline: { enabled: false, title: '', body: '', ctaText: '', targetUrl: '' },
   },
   siteLogoUrl: '',
+  officialRoomsInitialized: false,
+  deletedOfficialRoomIds: [],
 };
 
 export const DEFAULT_STORE_ITEMS: StoreItem[] = [

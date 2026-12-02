@@ -133,6 +133,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ...DEFAULT_SITE_SETTINGS,
     updatedAt: null,
   });
+  const [siteSettingsLoaded, setSiteSettingsLoaded] = useState(false);
   const [shoutouts, setShoutouts] = useState<Shoutout[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [relationships, setRelationships] = useState<Relationship[]>([]);
@@ -154,7 +155,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const presenceHandleRef = useRef<PresenceSessionHandle | null>(null);
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const firstNotifBatchRef = useRef(true);
-  const seededForUidRef = useRef<string | null>(null);
+  const staffDefaultsEnsuredUidRef = useRef<string | null>(null);
+  const officialRoomsEnsuredUidRef = useRef<string | null>(null);
   const countrySyncInFlightUidRef = useRef<string | null>(null);
   const countrySyncCompletedForKeyRef = useRef<string | null>(null);
   const [geoDetectionTick, setGeoDetectionTick] = useState(0);
@@ -231,12 +233,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setNotifications([]);
         setRelationships([]);
         setMarriages([]);
+        setSiteSettings({ ...DEFAULT_SITE_SETTINGS, updatedAt: null });
+        setSiteSettingsLoaded(false);
         setPresenceState('offline');
         setActivePeerId(null);
         setInspectedProfileUid(null);
         setActiveSection('wall');
         seenNotifIdsRef.current.clear();
         firstNotifBatchRef.current = true;
+        staffDefaultsEnsuredUidRef.current = null;
+        officialRoomsEnsuredUidRef.current = null;
         countrySyncInFlightUidRef.current = null;
         countrySyncCompletedForKeyRef.current = null;
       }
@@ -333,11 +339,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (
               userProfile &&
               (userProfile.role === 'owner' || userProfile.role === 'moderator') &&
-              seededForUidRef.current !== userProfile.uid
+              staffDefaultsEnsuredUidRef.current !== userProfile.uid
             ) {
-              seededForUidRef.current = userProfile.uid;
+              staffDefaultsEnsuredUidRef.current = userProfile.uid;
               void ensureStaffDefaults();
-              void ensureOfficialRooms(userProfile.uid, userProfile.displayName);
             }
           },
           (err) => {
@@ -358,7 +363,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         )
       );
 
-      unsubs.push(subscribeToSiteSettings((s) => !cancelled && setSiteSettings(s)));
+      unsubs.push(
+        subscribeToSiteSettings((s) => {
+          if (cancelled) return;
+          setSiteSettings(s);
+          setSiteSettingsLoaded(true);
+        })
+      );
       unsubs.push(subscribeToStoreItems((items) => !cancelled && setStoreItems(items)));
       unsubs.push(subscribeToShoutouts((list) => !cancelled && setShoutouts(list)));
       unsubs.push(subscribeToRelationships(authUser.uid, (list) => !cancelled && setRelationships(list)));
@@ -397,6 +408,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       for (const unsub of unsubs) unsub();
     };
   }, [authReady, authUser]);
+
+  // Seed official rooms only on initial site setup, never after officialRoomsInitialized is true
+  useEffect(() => {
+    if (!authReady || !authUser?.uid || !profile || !siteSettingsLoaded) return;
+    if (profile.role !== 'owner' && profile.role !== 'moderator') return;
+    if (siteSettings.officialRoomsInitialized === true) {
+      officialRoomsEnsuredUidRef.current = profile.uid;
+      return;
+    }
+    if (officialRoomsEnsuredUidRef.current === profile.uid) return;
+    officialRoomsEnsuredUidRef.current = profile.uid;
+    void ensureOfficialRooms(profile.uid, profile.displayName);
+  }, [
+    authReady,
+    authUser?.uid,
+    profile,
+    siteSettingsLoaded,
+    siteSettings.officialRoomsInitialized,
+  ]);
 
   const profileUid = profile?.uid ?? '';
   const profileCountry = profile?.country ?? '';

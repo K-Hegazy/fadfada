@@ -229,6 +229,11 @@ function createInMemoryEnv() {
       return { total: sliced.length, rows: sliced };
     },
     async createRow({ tableId, rowId, data, permissions }: { databaseId: string; tableId: string; rowId: string; data: Record<string, unknown>; permissions?: string[] }) {
+      if (tableId === TABLES.siteSettings && permissions && permissions.length > 0) {
+        const err = new Error('Row permissions are not allowed when rowSecurity is false') as Error & { code: number };
+        err.code = 400;
+        throw err;
+      }
       const map = ensureTable(tableId);
       const id = rowId === 'unique()' ? `row_${seq++}` : rowId;
       if (map.has(id)) {
@@ -256,6 +261,11 @@ function createInMemoryEnv() {
       return structuredClone(updated);
     },
     async upsertRow({ tableId, rowId, data, permissions }: { databaseId: string; tableId: string; rowId: string; data: Record<string, unknown>; permissions?: string[] }) {
+      if (tableId === TABLES.siteSettings && permissions && permissions.length > 0) {
+        const err = new Error('Row permissions are not allowed when rowSecurity is false') as Error & { code: number };
+        err.code = 400;
+        throw err;
+      }
       const map = ensureTable(tableId);
       const existing = map.get(rowId);
       if (existing) {
@@ -2540,7 +2550,7 @@ test('refreshAuthSession times out safely on stalled networks and AppContext geo
   assert.doesNotMatch(setupSessionMatch[0], /await\s+detectUserCountry\s*\(\)/);
 });
 
-test('Deleted official and member groups stay permanently deleted across ensureOfficialRooms, cascade errors, and realtime sync', async () => {
+test('Deleted official and member groups stay permanently deleted across ensureOfficialRooms, settings updates, cascade errors, and realtime sync', async () => {
   const env = createInMemoryEnv();
   env.authUsers.set('owner_r', { $id: 'owner_r', email: BOOTSTRAPPED_OWNER_EMAIL, name: 'OwnerR', emailVerification: true, labels: [] });
   env.authUsers.set('mod_r', { $id: 'mod_r', email: 'modr@example.com', name: 'ModR', emailVerification: true, labels: [] });
@@ -2551,13 +2561,37 @@ test('Deleted official and member groups stay permanently deleted across ensureO
   await handleEconomyAction(env.economyCtx('mem_r', 'ensureProfile'));
   await handleAdminAction(env.adminCtx('owner_r', 'adminUpdateUser', { targetUid: 'mod_r', updates: { role: 'moderator' } }));
 
-  // 1. Seed official rooms initially
+  // 1. Seed defaults and official rooms on initial site setup
+  await handleAdminAction(env.adminCtx('owner_r', 'ensureStaffDefaults'));
   await handleAdminAction(env.adminCtx('owner_r', 'ensureOfficialRooms'));
   assert.equal(env.db.get('rooms')?.has('official_cafe'), true);
   assert.equal(env.db.get('rooms')?.has('official_night'), true);
   assert.equal(env.db.get('rooms')?.has('official_culture'), true);
 
-  // 2. Owner deletes official_cafe (while moderator/member remain blocked)
+  // Explicit state lives inside site_settings/global (never in a separate seed row or adsJson)
+  assert.equal(env.db.get('site_settings')?.has('official_rooms_seed_state'), false);
+  const initialGlobal = env.db.get('site_settings')?.get('global');
+  assert.equal(initialGlobal?.officialRoomsInitialized, true);
+  assert.deepEqual(initialGlobal?.deletedOfficialRoomIds, []);
+
+  // 2. Owner updates site settings (including ads) -> must preserve officialRoomsInitialized & existing ads separation
+  await handleAdminAction(
+    env.adminCtx('owner_r', 'updateSiteSettings', {
+      settings: {
+        roomCreationCost: 220,
+        welcomePopupTitle: 'عنوان مخصص',
+        ads: {
+          header_banner: { enabled: true, title: 'إعلان اختبار', body: 'نص', ctaText: 'افتح', targetUrl: 'https://example.com' },
+        },
+      },
+    })
+  );
+  const afterSettingsGlobal = env.db.get('site_settings')?.get('global');
+  assert.equal(afterSettingsGlobal?.officialRoomsInitialized, true);
+  assert.equal(afterSettingsGlobal?.roomCreationCost, 220);
+  assert.match(String(afterSettingsGlobal?.adsJson || ''), /إعلان اختبار/);
+
+  // 3. Moderator/member remain blocked from deleting rooms; owner deletes official_cafe
   await assert.rejects(
     () => handleAdminAction(env.adminCtx('mod_r', 'deleteRoomAsOwner', { roomId: 'official_cafe' })),
     (err: unknown) => err instanceof AdminHttpError && err.status === 403
@@ -2565,14 +2599,50 @@ test('Deleted official and member groups stay permanently deleted across ensureO
   await handleAdminAction(env.adminCtx('owner_r', 'deleteRoomAsOwner', { roomId: 'official_cafe' }));
   assert.equal(env.db.get('rooms')?.has('official_cafe'), false);
 
-  // 3. Subsequent ensureOfficialRooms calls on reload/login by moderator or owner MUST NOT recreate official_cafe
+  const afterDeleteGlobal = env.db.get('site_settings')?.get('global');
+  assert.equal(afterDeleteGlobal?.officialRoomsInitialized, true);
+  assert.deepEqual(afterDeleteGlobal?.deletedOfficialRoomIds, ['official_cafe']);
+  // Deleting an official room must NOT overwrite existing site settings like roomCreationCost or adsJson
+  assert.equal(afterDeleteGlobal?.roomCreationCost, 220);
+  assert.match(String(afterDeleteGlobal?.adsJson || ''), /إعلان اختبار/);
+
+  // 4. Subsequent ensureOfficialRooms calls on reload/login by moderator or owner MUST NOT recreate official_cafe
   await handleAdminAction(env.adminCtx('mod_r', 'ensureOfficialRooms'));
   await handleAdminAction(env.adminCtx('owner_r', 'ensureOfficialRooms'));
   assert.equal(env.db.get('rooms')?.has('official_cafe'), false);
   assert.equal(env.db.get('rooms')?.has('official_night'), true);
   assert.equal(env.db.get('rooms')?.has('official_culture'), true);
 
-  // 4. Joining or messaging the deleted room rejects with 404 and does not recreate it
+  // Even after deleting ALL official rooms and updating site settings, ensureOfficialRooms from moderator or owner never recreates any of them
+  await handleAdminAction(env.adminCtx('owner_r', 'deleteRoomAsOwner', { roomId: 'official_night' }));
+  await handleAdminAction(env.adminCtx('owner_r', 'deleteRoomAsOwner', { roomId: 'official_culture' }));
+  await handleAdminAction(
+    env.adminCtx('owner_r', 'updateSiteSettings', {
+      settings: { roomCreationCost: 180 },
+    })
+  );
+  await handleAdminAction(env.adminCtx('mod_r', 'ensureOfficialRooms'));
+  await handleAdminAction(env.adminCtx('owner_r', 'ensureOfficialRooms'));
+  assert.equal(env.db.get('rooms')?.has('official_cafe'), false);
+  assert.equal(env.db.get('rooms')?.has('official_night'), false);
+  assert.equal(env.db.get('rooms')?.has('official_culture'), false);
+  const allDeletedGlobal = env.db.get('site_settings')?.get('global');
+  assert.equal(allDeletedGlobal?.officialRoomsInitialized, true);
+  assert.deepEqual(allDeletedGlobal?.deletedOfficialRoomIds, ['official_cafe', 'official_night', 'official_culture']);
+
+  // Even if officialRoomsInitialized were somehow false, deletedOfficialRoomIds still blocks recreation
+  await env.tablesDB.updateRow({
+    databaseId: 'fadfada_db',
+    tableId: 'site_settings',
+    rowId: 'global',
+    data: { officialRoomsInitialized: false },
+  });
+  await handleAdminAction(env.adminCtx('mod_r', 'ensureOfficialRooms'));
+  assert.equal(env.db.get('rooms')?.has('official_cafe'), false);
+  assert.equal(env.db.get('rooms')?.has('official_night'), false);
+  assert.equal(env.db.get('rooms')?.has('official_culture'), false);
+
+  // 5. Joining or messaging a deleted room rejects with 404 and does not recreate it
   await assert.rejects(
     () => handleEconomyAction(env.economyCtx('mem_r', 'joinRoom', { roomId: 'official_cafe' })),
     (err: unknown) => err instanceof HttpError && err.status === 404
@@ -2583,7 +2653,23 @@ test('Deleted official and member groups stay permanently deleted across ensureO
   );
   assert.equal(env.db.get('rooms')?.has('official_cafe'), false);
 
-  // 5. Primary room record is deleted BEFORE message cascade so even if room_messages listRows fails, room stays gone
+  // 6. Member room deletion removes it permanently without polluting deletedOfficialRoomIds and without auto-recreation
+  await handleAdminAction(env.adminCtx('owner_r', 'adminUpdateUser', { targetUid: 'mem_r', updates: { coins: 500 } }));
+  const { roomId: memberRoomId } = await handleEconomyAction(
+    env.economyCtx('mem_r', 'createMemberRoom', { name: 'جروب عضو', description: 'وصف', category: 'عام', theme: 'emerald' })
+  );
+  assert.equal(env.db.get('rooms')?.has(String(memberRoomId)), true);
+  await handleAdminAction(env.adminCtx('owner_r', 'deleteRoomAsOwner', { roomId: memberRoomId }));
+  assert.equal(env.db.get('rooms')?.has(String(memberRoomId)), false);
+  await handleAdminAction(env.adminCtx('mod_r', 'ensureOfficialRooms'));
+  await handleAdminAction(env.adminCtx('owner_r', 'ensureOfficialRooms'));
+  assert.equal(env.db.get('rooms')?.has(String(memberRoomId)), false);
+  assert.deepEqual(
+    env.db.get('site_settings')?.get('global')?.deletedOfficialRoomIds,
+    ['official_cafe', 'official_night', 'official_culture']
+  );
+
+  // 7. Primary room record is deleted BEFORE message cascade so even if room_messages listRows fails, room stays gone
   const { roomId: customRoomId } = await handleEconomyAction(
     env.economyCtx('owner_r', 'createMemberRoom', { name: 'جروب اختبار حذف', description: '', category: 'عام', theme: 'emerald' })
   );
@@ -2600,7 +2686,14 @@ test('Deleted official and member groups stay permanently deleted across ensureO
   await handleAdminAction({ ...baseCtx, tablesDB: failingMessagesTablesDB });
   assert.equal(env.db.get('rooms')?.has(String(customRoomId)), false);
 
-  // 6. Verify realtime.ts replays buffered realtime events after loadInitial so stale snapshots cannot restore deleted rows
+  // 8. Verify AppContext gates ensureOfficialRooms on siteSettingsLoaded & officialRoomsInitialized,
+  // setup-appwrite defines explicit site_settings columns, and realtime.ts replays buffered events
+  const appContextSource = fs.readFileSync(path.join(ROOT_DIR, 'src/state/AppContext.tsx'), 'utf8');
+  assert.match(appContextSource, /siteSettingsLoaded/);
+  assert.match(appContextSource, /siteSettings\.officialRoomsInitialized\s*===\s*true/);
+  const setupSource = fs.readFileSync(path.join(ROOT_DIR, 'scripts/setup-appwrite.ts'), 'utf8');
+  assert.match(setupSource, /officialRoomsInitialized/);
+  assert.match(setupSource, /deletedOfficialRoomIds/);
   const realtimeSource = fs.readFileSync(path.join(ROOT_DIR, 'src/appwrite/realtime.ts'), 'utf8');
   assert.match(realtimeSource, /bufferedRealtimeEvents/);
   assert.match(realtimeSource, /if\s*\(loadingInitial\)\s*\{\s*bufferedRealtimeEvents\.push/);

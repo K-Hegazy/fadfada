@@ -22,6 +22,8 @@ export const DEFAULT_SITE_SETTINGS_ROW = {
     feed_inline: { enabled: false, title: '', body: '', ctaText: '', targetUrl: '' },
   }),
   siteLogoUrl: '',
+  officialRoomsInitialized: false,
+  deletedOfficialRoomIds: [],
 };
 
 export const DEFAULT_STORE_SEED = [
@@ -60,7 +62,6 @@ export const OFFICIAL_ROOMS_SEED = [
   { id: 'official_culture', name: 'ركن الكتب والثقافة', description: 'مناقشات الكتب والأفلام والاهتمامات الفكرية', category: 'ثقافة', theme: 'sand', pinnedMessage: 'ما الكتاب الذي تقرأه هذا الأسبوع؟' },
 ];
 
-export const OFFICIAL_ROOMS_SEED_STATE_ROW_ID = 'official_rooms_seed_state';
 const OFFICIAL_ROOM_SEED_IDS = new Set(OFFICIAL_ROOMS_SEED.map((r) => r.id));
 
 export class AdminHttpError extends Error {
@@ -230,53 +231,87 @@ async function cleanupOrphanStorageFiles({
   return deletedFiles;
 }
 
-async function getOfficialRoomsSeedState(tablesDB, databaseId, tables) {
-  if (!tables?.siteSettings) {
-    return { seededIds: [], deletedIds: [] };
+function normalizeIdArray(val) {
+  if (Array.isArray(val)) {
+    return Array.from(new Set(val.map((v) => String(v || '').trim()).filter(Boolean)));
   }
-  const row = await getRowOrNull(
-    tablesDB,
-    databaseId,
-    tables.siteSettings,
-    OFFICIAL_ROOMS_SEED_STATE_ROW_ID
-  );
-  const parsed = parseJson(row?.adsJson, {});
-  const seededIds = Array.isArray(parsed?.seededIds)
-    ? parsed.seededIds.map(String).filter(Boolean)
-    : [];
-  const deletedIds = Array.isArray(parsed?.deletedIds)
-    ? parsed.deletedIds.map(String).filter(Boolean)
-    : [];
-  return { seededIds, deletedIds };
+  if (typeof val === 'string' && val.trim().startsWith('[')) {
+    const parsed = parseJson(val, []);
+    if (Array.isArray(parsed)) {
+      return Array.from(new Set(parsed.map((v) => String(v || '').trim()).filter(Boolean)));
+    }
+  }
+  return [];
 }
 
-async function saveOfficialRoomsSeedState({
+async function updateGlobalSiteSettingsOfficialRoomsState({
   tablesDB,
   databaseId,
   tables,
-  Permission,
-  Role,
-  seededIds,
-  deletedIds,
+  officialRoomsInitialized,
+  deletedOfficialRoomIds,
   nowIso,
 }) {
   if (!tables?.siteSettings) return;
-  const payload = {
-    seededIds: Array.from(new Set(seededIds.map(String).filter(Boolean))),
-    deletedIds: Array.from(new Set(deletedIds.map(String).filter(Boolean))),
-  };
-  const permissions =
-    Permission && Role ? [Permission.read(Role.users())] : undefined;
-  await tablesDB.upsertRow({
-    databaseId,
-    tableId: tables.siteSettings,
-    rowId: OFFICIAL_ROOMS_SEED_STATE_ROW_ID,
-    data: {
-      adsJson: JSON.stringify(payload),
-      updatedAt: nowIso || new Date().toISOString(),
-    },
-    ...(permissions ? { permissions } : {}),
-  });
+  const normalizedDeleted = normalizeIdArray(deletedOfficialRoomIds);
+  const stamp = nowIso || new Date().toISOString();
+
+  const existingGlobal = await getRowOrNull(tablesDB, databaseId, tables.siteSettings, 'global');
+  if (existingGlobal) {
+    const mergedDeleted = normalizeIdArray([
+      ...normalizeIdArray(existingGlobal.deletedOfficialRoomIds),
+      ...normalizedDeleted,
+    ]);
+    await tablesDB.updateRow({
+      databaseId,
+      tableId: tables.siteSettings,
+      rowId: 'global',
+      data: {
+        officialRoomsInitialized: Boolean(
+          officialRoomsInitialized || existingGlobal.officialRoomsInitialized
+        ),
+        deletedOfficialRoomIds: mergedDeleted,
+        updatedAt: stamp,
+      },
+    });
+    return;
+  }
+
+  try {
+    await tablesDB.createRow({
+      databaseId,
+      tableId: tables.siteSettings,
+      rowId: 'global',
+      data: {
+        ...DEFAULT_SITE_SETTINGS_ROW,
+        officialRoomsInitialized: Boolean(officialRoomsInitialized),
+        deletedOfficialRoomIds: normalizedDeleted,
+        updatedAt: stamp,
+      },
+    });
+  } catch (err) {
+    if (err?.code === 409) {
+      const latestGlobal = await getRowOrNull(tablesDB, databaseId, tables.siteSettings, 'global');
+      const mergedDeleted = normalizeIdArray([
+        ...normalizeIdArray(latestGlobal?.deletedOfficialRoomIds),
+        ...normalizedDeleted,
+      ]);
+      await tablesDB.updateRow({
+        databaseId,
+        tableId: tables.siteSettings,
+        rowId: 'global',
+        data: {
+          officialRoomsInitialized: Boolean(
+            officialRoomsInitialized || latestGlobal?.officialRoomsInitialized
+          ),
+          deletedOfficialRoomIds: mergedDeleted,
+          updatedAt: stamp,
+        },
+      });
+      return;
+    }
+    throw err;
+  }
 }
 
 async function deleteRoomWithMessagesCascade({
@@ -286,8 +321,6 @@ async function deleteRoomWithMessagesCascade({
   databaseId,
   bucketId,
   tables,
-  Permission,
-  Role,
   Query,
   nowIso,
 }) {
@@ -304,17 +337,22 @@ async function deleteRoomWithMessagesCascade({
     rowId: roomId,
   });
 
-  // Record deletion of any seeded/official room so ensureOfficialRooms never recreates it.
+  // Record deletion of any seeded/official room inside site_settings/global
+  // so ensureOfficialRooms never recreates it.
   if (OFFICIAL_ROOM_SEED_IDS.has(roomId) || room.isOfficial) {
-    const state = await getOfficialRoomsSeedState(tablesDB, databaseId, tables);
-    await saveOfficialRoomsSeedState({
+    const globalSettings = tables.siteSettings
+      ? await getRowOrNull(tablesDB, databaseId, tables.siteSettings, 'global')
+      : null;
+    const nextDeleted = normalizeIdArray([
+      ...normalizeIdArray(globalSettings?.deletedOfficialRoomIds),
+      roomId,
+    ]);
+    await updateGlobalSiteSettingsOfficialRoomsState({
       tablesDB,
       databaseId,
       tables,
-      Permission,
-      Role,
-      seededIds: [...state.seededIds, roomId],
-      deletedIds: [...state.deletedIds, roomId],
+      officialRoomsInitialized: true,
+      deletedOfficialRoomIds: nextDeleted,
       nowIso: nowIso || new Date().toISOString(),
     });
   }
@@ -434,13 +472,16 @@ export async function handleAdminAction(ctx) {
   if (action === 'ensureStaffDefaults') {
     const existingSettings = await getRowOrNull(tablesDB, databaseId, tables.siteSettings, 'global');
     if (!existingSettings) {
-      await tablesDB.createRow({
-        databaseId,
-        tableId: tables.siteSettings,
-        rowId: 'global',
-        data: { ...DEFAULT_SITE_SETTINGS_ROW, updatedAt: nowIso },
-        permissions: [Permission.read(Role.users())],
-      });
+      try {
+        await tablesDB.createRow({
+          databaseId,
+          tableId: tables.siteSettings,
+          rowId: 'global',
+          data: { ...DEFAULT_SITE_SETTINGS_ROW, updatedAt: nowIso },
+        });
+      } catch (err) {
+        if (err?.code !== 409) throw err;
+      }
     }
     for (const item of DEFAULT_STORE_SEED) {
       const existing = await getRowOrNull(tablesDB, databaseId, tables.storeItems, item.id);
@@ -470,13 +511,19 @@ export async function handleAdminAction(ctx) {
   }
 
   if (action === 'ensureOfficialRooms') {
-    const state = await getOfficialRoomsSeedState(tablesDB, databaseId, tables);
-    const seededSet = new Set(state.seededIds);
-    const deletedSet = new Set(state.deletedIds);
-    let stateChanged = false;
+    const globalSettings = tables.siteSettings
+      ? await getRowOrNull(tablesDB, databaseId, tables.siteSettings, 'global')
+      : null;
+
+    if (globalSettings?.officialRoomsInitialized === true) {
+      return { ok: true, alreadyInitialized: true, seededCount: 0 };
+    }
+
+    const deletedSet = new Set(normalizeIdArray(globalSettings?.deletedOfficialRoomIds));
+    let seededCount = 0;
 
     for (const seed of OFFICIAL_ROOMS_SEED) {
-      if (deletedSet.has(seed.id) || seededSet.has(seed.id)) {
+      if (deletedSet.has(seed.id)) {
         continue;
       }
       const existing = await getRowOrNull(tablesDB, databaseId, tables.rooms, seed.id);
@@ -500,24 +547,20 @@ export async function handleAdminAction(ctx) {
           },
           permissions: [Permission.read(Role.users()), Permission.update(Role.users())],
         });
+        seededCount += 1;
       }
-      seededSet.add(seed.id);
-      stateChanged = true;
     }
 
-    if (stateChanged) {
-      await saveOfficialRoomsSeedState({
-        tablesDB,
-        databaseId,
-        tables,
-        Permission,
-        Role,
-        seededIds: Array.from(seededSet),
-        deletedIds: Array.from(deletedSet),
-        nowIso,
-      });
-    }
-    return { ok: true };
+    await updateGlobalSiteSettingsOfficialRoomsState({
+      tablesDB,
+      databaseId,
+      tables,
+      officialRoomsInitialized: true,
+      deletedOfficialRoomIds: Array.from(deletedSet),
+      nowIso,
+    });
+
+    return { ok: true, alreadyInitialized: false, seededCount };
   }
 
   if (action === 'adminUpdateUser') {
@@ -719,30 +762,58 @@ export async function handleAdminAction(ctx) {
   if (action === 'updateSiteSettings') {
     if (!isOwner) throw new AdminHttpError(403, 'تعديل إعدادات المنصة متاح للمالك فقط.');
     const s = payload.settings || {};
-    return await tablesDB.upsertRow({
-      databaseId,
-      tableId: tables.siteSettings,
-      rowId: 'global',
-      data: {
-        guestDailyMessageLimit: Math.max(0, Math.floor(Number(s.guestDailyMessageLimit ?? 25))),
-        roomCreationCost: Math.max(0, Math.floor(Number(s.roomCreationCost ?? 150))),
-        randomMatchFreeDaily: Math.max(0, Math.floor(Number(s.randomMatchFreeDaily ?? 3))),
-        randomMatchCost: Math.max(0, Math.floor(Number(s.randomMatchCost ?? 30))),
-        randomMatchDurationSec: Math.max(30, Math.floor(Number(s.randomMatchDurationSec ?? 300))),
-        shoutoutCost: Math.max(0, Math.floor(Number(s.shoutoutCost ?? 80))),
-        marriageSiteFeePercent: Math.min(50, Math.max(0, Math.floor(Number(s.marriageSiteFeePercent ?? 20)))),
-        welcomePopupEnabled: Boolean(s.welcomePopupEnabled),
-        welcomePopupTitle: String(s.welcomePopupTitle || '').slice(0, 120),
-        welcomePopupBody: String(s.welcomePopupBody || '').slice(0, 600),
-        paymentMethodsJson: JSON.stringify(Array.isArray(s.paymentMethods) ? s.paymentMethods : []),
-        adsJson: JSON.stringify(s.ads || {}),
-        siteLogoUrl: typeof s.siteLogoUrl === 'string' && /^(https?:\/\/|\/)/.test(s.siteLogoUrl.trim())
-          ? s.siteLogoUrl.trim().slice(0, 500)
-          : '',
-        updatedAt: nowIso,
-      },
-      permissions: [Permission.read(Role.users())],
-    });
+    const existingGlobal = await getRowOrNull(tablesDB, databaseId, tables.siteSettings, 'global');
+    const data = {
+      guestDailyMessageLimit: Math.max(0, Math.floor(Number(s.guestDailyMessageLimit ?? 25))),
+      roomCreationCost: Math.max(0, Math.floor(Number(s.roomCreationCost ?? 150))),
+      randomMatchFreeDaily: Math.max(0, Math.floor(Number(s.randomMatchFreeDaily ?? 3))),
+      randomMatchCost: Math.max(0, Math.floor(Number(s.randomMatchCost ?? 30))),
+      randomMatchDurationSec: Math.max(30, Math.floor(Number(s.randomMatchDurationSec ?? 300))),
+      shoutoutCost: Math.max(0, Math.floor(Number(s.shoutoutCost ?? 80))),
+      marriageSiteFeePercent: Math.min(50, Math.max(0, Math.floor(Number(s.marriageSiteFeePercent ?? 20)))),
+      welcomePopupEnabled: Boolean(s.welcomePopupEnabled),
+      welcomePopupTitle: String(s.welcomePopupTitle || '').slice(0, 120),
+      welcomePopupBody: String(s.welcomePopupBody || '').slice(0, 600),
+      paymentMethodsJson: JSON.stringify(Array.isArray(s.paymentMethods) ? s.paymentMethods : []),
+      adsJson: JSON.stringify(s.ads || {}),
+      siteLogoUrl: typeof s.siteLogoUrl === 'string' && /^(https?:\/\/|\/)/.test(s.siteLogoUrl.trim())
+        ? s.siteLogoUrl.trim().slice(0, 500)
+        : '',
+      officialRoomsInitialized: Boolean(existingGlobal?.officialRoomsInitialized),
+      deletedOfficialRoomIds: normalizeIdArray(existingGlobal?.deletedOfficialRoomIds),
+      updatedAt: nowIso,
+    };
+    if (existingGlobal) {
+      return await tablesDB.updateRow({
+        databaseId,
+        tableId: tables.siteSettings,
+        rowId: 'global',
+        data,
+      });
+    }
+    try {
+      return await tablesDB.createRow({
+        databaseId,
+        tableId: tables.siteSettings,
+        rowId: 'global',
+        data,
+      });
+    } catch (err) {
+      if (err?.code === 409) {
+        const latestGlobal = await getRowOrNull(tablesDB, databaseId, tables.siteSettings, 'global');
+        return await tablesDB.updateRow({
+          databaseId,
+          tableId: tables.siteSettings,
+          rowId: 'global',
+          data: {
+            ...data,
+            officialRoomsInitialized: Boolean(latestGlobal?.officialRoomsInitialized),
+            deletedOfficialRoomIds: normalizeIdArray(latestGlobal?.deletedOfficialRoomIds),
+          },
+        });
+      }
+      throw err;
+    }
   }
 
   if (action === 'adminReviewProposal') {
@@ -898,8 +969,6 @@ export async function handleAdminAction(ctx) {
       databaseId,
       bucketId,
       tables,
-      Permission,
-      Role,
       Query,
       nowIso,
     });
@@ -923,8 +992,6 @@ export async function handleAdminAction(ctx) {
         databaseId,
         bucketId,
         tables,
-        Permission,
-        Role,
         Query,
         nowIso,
       });
